@@ -8,7 +8,7 @@ milhas, comprovantes e colaboração entre viajantes.
 - React 19 + Next/Vinext
 - Supabase Auth, Postgres, Row Level Security e Storage
 - Login por e-mail/senha e Google OAuth
-- Estrutura compatível com hospedagem futura em Vercel ou OpenAI Sites
+- Estrutura compatível com Vercel, OpenAI Sites e execução local
 
 ## Funcionalidades do MVP
 
