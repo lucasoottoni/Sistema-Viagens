@@ -15,12 +15,14 @@ create type public.booking_category as enum (
 
 create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
-  email text not null unique,
+  email text not null,
   display_name text,
   avatar_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+create unique index profiles_email_lower_idx on public.profiles (lower(email));
 
 create table public.trips (
   id uuid primary key default gen_random_uuid(),
@@ -148,6 +150,23 @@ create trigger on_auth_user_created
 after insert on auth.users
 for each row execute procedure public.handle_new_user();
 
+create function public.handle_new_trip()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.trip_members (trip_id, user_id, role)
+  values (new.id, new.owner_id, 'owner');
+  return new;
+end;
+$$;
+
+create trigger on_trip_created
+after insert on public.trips
+for each row execute procedure public.handle_new_trip();
+
 alter table public.profiles enable row level security;
 alter table public.trips enable row level security;
 alter table public.trip_members enable row level security;
@@ -216,11 +235,94 @@ begin
 end;
 $$;
 
-revoke all on function public.accept_trip_invitation(uuid) from public;
-grant execute on function public.accept_trip_invitation(uuid) to authenticated;
+create function public.invite_user_to_trip(
+  requested_trip_id uuid,
+  requested_email text,
+  requested_role public.member_role
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  invited_profile_id uuid;
+  invitation_id uuid;
+begin
+  if requested_role not in ('editor', 'viewer') then
+    raise exception 'Permissão de convite inválida';
+  end if;
 
-create policy "profiles readable by authenticated users"
-on public.profiles for select to authenticated using (true);
+  if not exists (
+    select 1 from public.trips
+    where id = requested_trip_id and owner_id = auth.uid()
+  ) then
+    raise exception 'Somente o proprietário pode convidar viajantes';
+  end if;
+
+  select id
+  into invited_profile_id
+  from public.profiles
+  where lower(email) = lower(trim(requested_email));
+
+  if invited_profile_id is null then
+    raise exception 'Usuário ainda não cadastrado';
+  end if;
+
+  if invited_profile_id = auth.uid() then
+    raise exception 'Você já participa desta viagem';
+  end if;
+
+  if exists (
+    select 1 from public.trip_members
+    where trip_id = requested_trip_id and user_id = invited_profile_id
+  ) then
+    raise exception 'Usuário já participa desta viagem';
+  end if;
+
+  insert into public.trip_invitations (
+    trip_id,
+    invited_by,
+    invited_user_id,
+    invited_email,
+    role
+  )
+  values (
+    requested_trip_id,
+    auth.uid(),
+    invited_profile_id,
+    lower(trim(requested_email)),
+    requested_role
+  )
+  returning id into invitation_id;
+
+  return invitation_id;
+end;
+$$;
+
+revoke all on function public.handle_new_user() from public;
+revoke all on function public.handle_new_trip() from public;
+revoke all on function public.is_trip_member(uuid) from public;
+revoke all on function public.can_edit_trip(uuid) from public;
+revoke all on function public.accept_trip_invitation(uuid) from public;
+revoke all on function public.invite_user_to_trip(uuid, text, public.member_role) from public;
+
+grant execute on function public.is_trip_member(uuid) to authenticated;
+grant execute on function public.can_edit_trip(uuid) to authenticated;
+grant execute on function public.accept_trip_invitation(uuid) to authenticated;
+grant execute on function public.invite_user_to_trip(uuid, text, public.member_role) to authenticated;
+
+create policy "users read own and fellow traveler profiles"
+on public.profiles for select to authenticated
+using (
+  id = auth.uid()
+  or exists (
+    select 1
+    from public.trip_members target_member
+    where target_member.user_id = profiles.id
+      and public.is_trip_member(target_member.trip_id)
+  )
+);
 
 create policy "users update own profile"
 on public.profiles for update to authenticated
@@ -264,16 +366,6 @@ with check (
 create policy "relevant users read invitations"
 on public.trip_invitations for select to authenticated
 using (invited_by = auth.uid() or invited_user_id = auth.uid());
-
-create policy "owners create invitations"
-on public.trip_invitations for insert to authenticated
-with check (
-  invited_by = auth.uid()
-  and exists (
-    select 1 from public.trips
-    where trips.id = trip_invitations.trip_id and trips.owner_id = auth.uid()
-  )
-);
 
 create policy "invitees respond to invitations"
 on public.trip_invitations for update to authenticated
@@ -323,6 +415,14 @@ with check (
       and public.can_edit_trip(bookings.trip_id)
   )
 );
+
+grant usage on schema public to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.trips to authenticated;
+grant select, update, delete on public.trip_members to authenticated;
+grant select, update on public.trip_invitations to authenticated;
+grant select, insert, update, delete on public.bookings to authenticated;
+grant select, insert, delete on public.booking_attachments to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
