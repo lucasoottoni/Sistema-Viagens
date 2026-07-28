@@ -160,11 +160,23 @@ test("orders reservations chronologically by default and keeps undated items las
 test("orders reservations by type or value without mutating the source", () => {
   assert.deepEqual(
     sortReservations(reservations, "type").map((reservation) => reservation.kind),
-    ["Hospedagem", "Outros", "Voos", "Voos"],
+    ["Voos", "Voos", "Hospedagem", "Outros"],
   );
   assert.deepEqual(
     sortReservations(reservations, "value_desc").map((reservation) => reservation.id),
     ["2", "3", "1", "4"],
   );
   assert.deepEqual(reservations.map((reservation) => reservation.id), ["3", "1", "2", "4"]);
+});
+
+test("orders same-day reservations by travel logic priority (Voo -> Carro -> Hospedagem)", () => {
+  const sameDayReservations = [
+    { id: "hotel", title: "Hotel Austin", kind: "Hospedagem", category: "lodging", startsOn: "2026-11-02", valueCents: 67500 },
+    { id: "car", title: "Aluguel Carro", kind: "Aluguel de carro", category: "car_rental", startsOn: "2026-11-02", valueCents: 351000 },
+    { id: "flight", title: "Voo BSB-AUS", kind: "Voos", category: "flight", startsOn: "2026-11-02", valueCents: 260000 },
+  ];
+  assert.deepEqual(
+    sortReservations(sameDayReservations, "date_asc").map((r) => r.id),
+    ["flight", "car", "hotel"],
+  );
 });
