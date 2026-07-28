@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { daysBetween, formatBookingPeriod } from "../lib/dates.ts";
+import { validateExternalUrl } from "../lib/validation.ts";
+
+test("counts nights between lodging dates", () => {
+  assert.equal(daysBetween("2026-11-04", "2026-11-06"), 2);
+  const period = formatBookingPeriod("lodging", "2026-11-04", "2026-11-06", "Chile e EUA");
+  assert.equal(period.durationLabel, "2 noites");
+  assert.equal(period.checkInLabel, "Entrada 04 de nov");
+  assert.match(period.checkOutLabel || "", /Saída 06 de nov/);
+  assert.match(period.detailLine, /2 noites/);
+  assert.match(period.detailLine, /Chile e EUA/);
+});
+
+test("counts car rental days", () => {
+  const period = formatBookingPeriod("car_rental", "2026-11-04", "2026-11-06", "Road trip");
+  assert.equal(period.durationLabel, "2 dias");
+  assert.match(period.summary, /04 de nov/);
+  assert.match(period.summary, /06 de nov/);
+});
+
+test("validates external booking links", () => {
+  assert.equal(validateExternalUrl(""), null);
+  assert.equal(validateExternalUrl("https://www.airbnb.com.br/rooms/123"), null);
+  assert.equal(validateExternalUrl("http://hotel.example/suite"), null);
+  assert.match(validateExternalUrl("ftp://x") || "", /http/);
+  assert.match(validateExternalUrl("not-a-url") || "", /link válido|http/i);
+});

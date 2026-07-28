@@ -32,6 +32,9 @@ yarn-error.log*
 .env*
 .npm-cache/
 
+# local handoff for AI agents (may contain operational account metadata)
+/AI_PROJECT_CONTEXT.local.md
+
 # vercel
 .vercel
 

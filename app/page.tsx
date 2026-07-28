@@ -6,6 +6,10 @@ import { supabase } from "@/lib/supabase";
 import { explainAppError, validateAttachmentInput, validateBookingInput, validateTripInput } from "@/lib/validation";
 import { calculateMilesTotalCents, centsToInputValue, parseMoneyToCents } from "@/lib/money";
 import { sortReservations, type ReservationSort } from "@/lib/reservation-sort";
+import { DateField } from "@/lib/date-field";
+import { DateRangeField } from "@/lib/date-range-field";
+import { SelectField } from "@/lib/select-field";
+import { formatBookingPeriod, toDateOnly } from "@/lib/dates";
 
 type View = "dashboard" | "trips" | "bookings" | "invites";
 type Modal = "trip" | "booking" | "invite" | null;
@@ -74,6 +78,8 @@ type BookingDraft = {
   feesCents: number;
   status: string;
   freeCancellationUntil: string | null;
+  externalUrl: string | null;
+  externalUrlLabel: string | null;
   file: File | null;
 };
 
@@ -100,6 +106,13 @@ type ReservationItem = {
   category: string;
   title: string;
   detail: string;
+  tripTitle: string;
+  periodSummary: string;
+  durationLabel: string | null;
+  checkInLabel: string | null;
+  checkOutLabel: string | null;
+  externalUrl: string | null;
+  externalUrlLabel: string | null;
   value: string;
   paymentDetail: string;
   valueCents: number;
@@ -152,22 +165,58 @@ const navItems: { id: View; label: string; icon: string }[] = [
 ];
 
 const categoryMeta: Record<string, { label: string; color: string }> = {
-  lodging: { label: "Hospedagem", color: "#183f36" },
-  flight: { label: "Voos", color: "#f26b4e" },
-  food: { label: "Alimentação", color: "#e0aa59" },
-  activity: { label: "Passeios", color: "#789c8b" },
-  car_rental: { label: "Aluguel de carro", color: "#7686a1" },
-  insurance: { label: "Seguro", color: "#b48b50" },
-  fuel: { label: "Combustível", color: "#9b6d57" },
-  transport: { label: "Transporte", color: "#7686a1" },
-  other: { label: "Outros", color: "#c9c3b8" },
+  lodging: { label: "Hospedagem", color: "#0f766e" },
+  flight: { label: "Voos", color: "#3b82f6" },
+  food: { label: "Alimentação", color: "#ea580c" },
+  activity: { label: "Passeios", color: "#059669" },
+  car_rental: { label: "Aluguel de carro", color: "#6366f1" },
+  insurance: { label: "Seguro", color: "#7c3aed" },
+  fuel: { label: "Combustível", color: "#d97706" },
+  transport: { label: "Transporte", color: "#0284c7" },
+  toll: { label: "Pedágio", color: "#64748b" },
+  parking: { label: "Estacionamento", color: "#475569" },
+  connectivity: { label: "Conectividade", color: "#0ea5e9" },
+  baggage: { label: "Bagagem", color: "#a16207" },
+  visa: { label: "Visto", color: "#be123c" },
+  other: { label: "Outros", color: "#94a3b8" },
 };
+
+function buildCategoryConicGradient(segments: { color: string; valueCents: number }[], totalCents: number) {
+  if (!totalCents || !segments.length) return "#e8e2d8 0 100%";
+  let cursor = 0;
+  const stops: string[] = [];
+  for (const segment of segments) {
+    const start = (cursor / totalCents) * 100;
+    cursor += segment.valueCents;
+    const end = (cursor / totalCents) * 100;
+    stops.push(`${segment.color} ${start}% ${end}%`);
+  }
+  if (cursor < totalCents) stops.push(`#e8e2d8 ${(cursor / totalCents) * 100}% 100%`);
+  return stops.join(", ");
+}
+
+const BOOKING_CATEGORY_OPTIONS = [
+  { value: "flight", label: "Voo" },
+  { value: "lodging", label: "Hospedagem" },
+  { value: "car_rental", label: "Carro" },
+  { value: "insurance", label: "Seguro" },
+  { value: "fuel", label: "Combustível" },
+  { value: "activity", label: "Passeio" },
+  { value: "other", label: "Outro" },
+] as const;
+
+const BOOKING_STATUS_OPTIONS = [
+  { value: "planned", label: "Previsto" },
+  { value: "reserved", label: "Reservado" },
+  { value: "paid", label: "Pago" },
+  { value: "cancelled", label: "Cancelado" },
+] as const;
 
 const pageCopy: Record<View, { eyebrow: string; title: string; description: string }> = {
   dashboard: {
-    eyebrow: "",
-    title: "",
-    description: "Sua próxima viagem está bem encaminhada.",
+    eyebrow: "Visão da viagem",
+    title: "Visão geral",
+    description: "Resumo, custos e próximos passos da viagem selecionada.",
   },
   trips: {
     eyebrow: "Seu mapa de memórias",
@@ -211,7 +260,26 @@ function bookingToFormDraft(booking: ReservationItem) {
     fees: centsToInputValue(booking.feesCents),
     status: booking.statusKey,
     cancelUntil: booking.cancelAt?.slice(0, 10) || "",
+    externalUrl: booking.externalUrl || "",
+    externalUrlLabel: booking.externalUrlLabel || "",
   };
+}
+
+function linkHostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url.replace(/^https?:\/\//, "").split("/")[0] || "link";
+  }
+}
+
+function LinkIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 0 0-7.07-7.07L10 5.93" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M14 11a5 5 0 0 0-7.07 0L5.5 12.43a5 5 0 0 0 7.07 7.07L14 18.07" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 function AuthScreen() {
@@ -480,29 +548,44 @@ function Sidebar({
   );
 }
 
-function Header({ active, openModal, user }: { active: View; openModal: OpenModal; user: User }) {
+function Header({
+  active,
+  openModal,
+  user,
+  overviewTrip,
+}: {
+  active: View;
+  openModal: OpenModal;
+  user: User;
+  overviewTrip?: Trip | null;
+}) {
   const copy = pageCopy[active];
   const displayName = String(user.user_metadata.full_name || user.email?.split("@")[0] || "Viajante").trim();
   const firstName = displayName.split(/\s+/)[0];
-  const formattedToday = new Intl.DateTimeFormat("pt-BR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date());
-  const dashboardEyebrow = formattedToday.charAt(0).toUpperCase() + formattedToday.slice(1);
-  const actionModal: Exclude<Modal, null> = active === "bookings" ? "booking" : active === "invites" ? "invite" : "trip";
-  const actionLabel = active === "bookings" ? "Nova reserva" : active === "invites" ? "Convidar" : "Nova viagem";
+  const actionModal: Exclude<Modal, null> = active === "bookings" ? "booking" : active === "invites" ? "invite" : active === "dashboard" ? "booking" : "trip";
+  const actionLabel = active === "bookings" || active === "dashboard"
+    ? "Nova reserva"
+    : active === "invites"
+      ? "Convidar"
+      : "Nova viagem";
+  const dashboardTitle = overviewTrip ? overviewTrip.title : `Olá, ${firstName}`;
+  const dashboardDescription = overviewTrip
+    ? `${overviewTrip.destination} · ${overviewTrip.dates} — resumo exclusivo desta viagem.`
+    : copy.description;
   return (
     <header className="page-header">
       <div>
-        <p className="eyebrow">{active === "dashboard" ? dashboardEyebrow : copy.eyebrow}</p>
-        <h1>{active === "dashboard" ? `Olá, ${firstName}. Para onde vamos?` : copy.title}</h1>
-        <p className="header-description">{copy.description}</p>
+        <p className="eyebrow">{active === "dashboard" ? (overviewTrip ? "Visão da viagem" : copy.eyebrow) : copy.eyebrow}</p>
+        <h1>{active === "dashboard" ? dashboardTitle : copy.title}</h1>
+        <p className="header-description">{active === "dashboard" ? dashboardDescription : copy.description}</p>
       </div>
       <div className="header-actions">
         <button className="icon-button" aria-label="Pesquisar" title="Em desenvolvimento" disabled>⌕</button>
         <button className="icon-button notification-button" aria-label="Notificações" title="Em desenvolvimento" disabled>♢<span /></button>
-        <button className="primary-button" onClick={() => openModal(actionModal)}>
+        <button
+          className="primary-button"
+          onClick={() => openModal(actionModal, active === "dashboard" ? overviewTrip?.id : undefined)}
+        >
           <span>＋</span>{actionLabel}
         </button>
       </div>
@@ -513,19 +596,34 @@ function Header({ active, openModal, user }: { active: View; openModal: OpenModa
 function Dashboard({
   trips,
   reservations,
+  selectedTripId,
+  setSelectedTripId,
   viewTrip,
   openModal,
   previewAttachment,
   downloadAttachment,
+  onRequestDeleteTrip,
 }: {
   trips: Trip[];
   reservations: ReservationItem[];
+  selectedTripId: string;
+  setSelectedTripId: (tripId: string) => void;
   viewTrip: (tripId: string) => void;
   openModal: OpenModal;
   previewAttachment: (attachment: BookingAttachment) => Promise<void>;
   downloadAttachment: (attachment: BookingAttachment) => Promise<void>;
+  onRequestDeleteTrip?: (trip: Trip) => void;
 }) {
   const [renderedAt] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!trips.length) return;
+    const stillExists = trips.some((trip) => trip.id === selectedTripId);
+    if (!selectedTripId || !stillExists) {
+      setSelectedTripId(trips[0].id);
+    }
+  }, [trips, selectedTripId, setSelectedTripId]);
+
   if (!trips.length) {
     return (
       <section className="empty-dashboard">
@@ -538,15 +636,20 @@ function Dashboard({
     );
   }
 
-  const nextTrip = trips[0];
-  const tripReservations = reservations.filter((reservation) => reservation.tripId === nextTrip.id);
+  const activeTrip = trips.find((trip) => trip.id === selectedTripId) || trips[0];
+  const tripReservations = reservations.filter((reservation) => reservation.tripId === activeTrip.id);
   const totalCents = tripReservations.reduce((sum, reservation) => sum + reservation.valueCents, 0);
-  const paidCents = tripReservations.filter((reservation) => reservation.statusKey === "paid").reduce((sum, reservation) => sum + reservation.valueCents, 0);
+  const paidCents = tripReservations
+    .filter((reservation) => reservation.statusKey === "paid")
+    .reduce((sum, reservation) => sum + reservation.valueCents, 0);
   const pendingCents = Math.max(0, totalCents - paidCents);
   const milesUsed = tripReservations.reduce((sum, reservation) => sum + reservation.milesAmount, 0);
   const paidPercent = totalCents ? Math.round((paidCents / totalCents) * 100) : 0;
-  const duration = Math.max(1, Math.round((new Date(nextTrip.endsOn).getTime() - new Date(nextTrip.startsOn).getTime()) / 86400000) + 1);
-  const daysToGo = Math.max(0, Math.ceil((new Date(nextTrip.startsOn).getTime() - renderedAt) / 86400000));
+  const duration = Math.max(
+    1,
+    Math.round((new Date(`${activeTrip.endsOn}T12:00:00`).getTime() - new Date(`${activeTrip.startsOn}T12:00:00`).getTime()) / 86400000) + 1,
+  );
+  const daysToGo = Math.ceil((new Date(`${activeTrip.startsOn}T12:00:00`).getTime() - renderedAt) / 86400000);
   const categories = Object.entries(
     tripReservations.reduce<Record<string, number>>((totals, reservation) => {
       totals[reservation.category] = (totals[reservation.category] || 0) + reservation.valueCents;
@@ -554,70 +657,179 @@ function Dashboard({
     }, {}),
   )
     .map(([category, valueCents]) => ({
+      key: category,
       label: categoryMeta[category]?.label || "Outros",
-      color: categoryMeta[category]?.color || "#c9c3b8",
+      color: categoryMeta[category]?.color || "#94a3b8",
+      valueCents,
       value: valueCents / 100,
       percent: totalCents ? Math.round((valueCents / totalCents) * 100) : 0,
     }))
-    .sort((a, b) => b.value - a.value);
+    .sort((a, b) => b.valueCents - a.valueCents);
+  const donutGradient = buildCategoryConicGradient(categories, totalCents);
   const nextDeadline = tripReservations
     .filter((reservation) => reservation.cancelAt && new Date(reservation.cancelAt) >= new Date())
     .sort((a, b) => String(a.cancelAt).localeCompare(String(b.cancelAt)))[0];
+  const upcomingReservations = sortReservations(tripReservations, "date_asc").slice(0, 4);
+  const countdownLabel = daysToGo > 0
+    ? `${daysToGo} dias para embarcar`
+    : daysToGo === 0
+      ? "Embarque é hoje"
+      : `Viagem em andamento ou concluída`;
+
+  const paidCount = tripReservations.filter((item) => item.statusKey === "paid").length;
+  const pendingCount = tripReservations.filter((item) => item.statusKey !== "paid" && item.statusKey !== "cancelled").length;
+  const paidLabel = paidCount === 1 ? "1 item quitado" : `${paidCount} itens quitados`;
+  const pendingLabel = pendingCount === 1 ? "1 item pendente" : `${pendingCount} itens pendentes`;
 
   return (
     <div className="dashboard-grid">
       <section className="main-column">
+        <div className="dashboard-trip-switcher">
+          <div className="switcher-header">
+            <div className="switcher-title-group">
+              <span className="switcher-label">VIAGEM EM FOCO</span>
+              <h3 className="switcher-title">Qual viagem deseja visualizar?</h3>
+            </div>
+            <div className="switcher-header-actions">
+              {trips.length > 3 && (
+                <div className="switcher-scroll-btns" aria-label="Navegar entre viagens">
+                  <button
+                    type="button"
+                    aria-label="Viagens anteriores"
+                    onClick={() => {
+                      const container = document.getElementById("switcher-cards-container");
+                      if (container) container.scrollBy({ left: -260, behavior: "smooth" });
+                    }}
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Próximas viagens"
+                    onClick={() => {
+                      const container = document.getElementById("switcher-cards-container");
+                      if (container) container.scrollBy({ left: 260, behavior: "smooth" });
+                    }}
+                  >
+                    ›
+                  </button>
+                </div>
+              )}
+              <span className="switcher-count-badge">{trips.length} {trips.length === 1 ? "viagem" : "viagens"}</span>
+            </div>
+          </div>
+
+          <div className="switcher-cards-row" id="switcher-cards-container">
+            {trips.map((trip) => {
+              const isSelected = activeTrip.id === trip.id;
+              return (
+                <button
+                  key={trip.id}
+                  type="button"
+                  className={`switcher-trip-card ${isSelected ? "active" : ""}`}
+                  onClick={() => setSelectedTripId(trip.id)}
+                >
+                  <div className="switcher-card-top">
+                    <span className="switcher-dest-tag">{trip.destination}</span>
+                    <span className={`switcher-status-pill ${trip.status === "Planejando" ? "planning" : "confirmed"}`}>
+                      {trip.status === "Planejando" ? "Planejamento" : trip.status}
+                    </span>
+                  </div>
+                  <strong className="switcher-card-name">{trip.title}</strong>
+                  <div className="switcher-card-bottom">
+                    <span className="switcher-card-dates">◷ {trip.dates}</span>
+                    {isSelected ? <span className="switcher-active-check">✓ Em foco</span> : <span className="switcher-select-cta">Selecionar →</span>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <p className="overview-trip-note">Todos os indicadores e métricas abaixo referem-se a <strong>{activeTrip.title}</strong>.</p>
+        </div>
+
         <article className="next-trip-card">
           <div className="trip-art" aria-hidden="true">
             <div className="sun" /><div className="hill hill-back" /><div className="hill hill-front" />
             <div className="route-line" /><div className="route-dot dot-one" /><div className="route-dot dot-two" />
           </div>
           <div className="trip-content">
-            <div className="trip-topline"><span className="soft-pill">PRÓXIMA VIAGEM</span><button aria-label="Mais opções" title="Em desenvolvimento" disabled>•••</button></div>
-            <p className="trip-location">{nextTrip.destination.toUpperCase()}</p>
-            <h2>{nextTrip.title}</h2>
+            <div className="trip-topline">
+              <span className="soft-pill">{activeTrip.status === "Planejando" ? "EM PLANEJAMENTO" : activeTrip.status.toUpperCase()}</span>
+              {onRequestDeleteTrip && (
+                <button
+                  type="button"
+                  className="trip-action-menu-btn"
+                  aria-label={`Excluir ${activeTrip.title}`}
+                  title="Excluir viagem"
+                  onClick={() => onRequestDeleteTrip(activeTrip)}
+                >
+                  🗑️
+                </button>
+              )}
+            </div>
+            <p className="trip-location">{activeTrip.destination.toUpperCase()}</p>
+            <h2>{activeTrip.title}</h2>
             <div className="trip-meta-row">
-              <div><span className="meta-icon">◇</span><span><small>Quando</small><strong>{nextTrip.dates}</strong></span></div>
+              <div><span className="meta-icon">◇</span><span><small>Quando</small><strong>{activeTrip.dates}</strong></span></div>
               <div><span className="meta-icon">◷</span><span><small>Duração</small><strong>{duration} dias</strong></span></div>
-              <div><span className="avatar avatar-lucas">EU</span><span><small>Viajantes</small><strong>{nextTrip.travelerCount === 1 ? "Somente você" : `${nextTrip.travelerCount} viajantes`}</strong></span></div>
+              <div><span className="avatar avatar-lucas">EU</span><span><small>Viajantes</small><strong>{activeTrip.travelerCount === 1 ? "Somente você" : `${activeTrip.travelerCount} viajantes`}</strong></span></div>
             </div>
             <div className="trip-card-footer">
-              <span><strong>{daysToGo}</strong> dias para embarcar</span>
-              <button onClick={() => viewTrip(nextTrip.id)}>Ver detalhes <span>→</span></button>
+              <span><strong>{tripReservations.length}</strong> reservas · {countdownLabel}</span>
+              <button onClick={() => viewTrip(activeTrip.id)}>Ver reservas <span>→</span></button>
             </div>
           </div>
         </article>
 
         <section className="section-block">
           <div className="section-title-row">
-            <div><p className="eyebrow">ORÇAMENTO DA VIAGEM</p><h2>Custos sob controle</h2></div>
-            <button className="text-button" onClick={() => viewTrip(nextTrip.id)}>Ver todos <span>→</span></button>
+            <div><p className="eyebrow">ORÇAMENTO DESTA VIAGEM</p><h2>Custos sob controle</h2></div>
+            <button className="text-button" onClick={() => viewTrip(activeTrip.id)}>Ver todos <span>→</span></button>
           </div>
           <div className="metric-grid">
             <article className="metric-card featured">
-              <div className="metric-icon">R$</div><p>Total previsto</p><strong>{money.format(totalCents / 100)}</strong>
-              <div className="metric-progress"><span style={{ width: `${paidPercent}%` }} /></div><small><b>{paidPercent}%</b> já foi pago</small>
+              <div className="metric-card-header">
+                <div className="metric-icon">R$</div>
+                <p>Total mapeado</p>
+              </div>
+              <strong>{money.format(totalCents / 100)}</strong>
+              <div className="metric-progress"><span style={{ width: `${paidPercent}%` }} /></div>
+              <small><b>{paidPercent}%</b> já foi pago</small>
             </article>
             <article className="metric-card">
-              <div className="metric-icon paid">✓</div><p>Total pago</p><strong>{money.format(paidCents / 100)}</strong>
-              <small className="positive">{tripReservations.filter((item) => item.statusKey === "paid").length} itens quitados</small>
+              <div className="metric-card-header">
+                <div className="metric-icon paid">✓</div>
+                <p>Total pago</p>
+              </div>
+              <strong>{money.format(paidCents / 100)}</strong>
+              <small className="positive">{paidLabel}</small>
             </article>
             <article className="metric-card">
-              <div className="metric-icon pending">◷</div><p>A pagar</p><strong>{money.format(pendingCents / 100)}</strong><small>{tripReservations.filter((item) => item.statusKey !== "paid").length} itens pendentes</small>
+              <div className="metric-card-header">
+                <div className="metric-icon pending">◷</div>
+                <p>A pagar</p>
+              </div>
+              <strong>{money.format(pendingCents / 100)}</strong>
+              <small className={pendingCount > 0 ? "warning" : ""}>{pendingLabel}</small>
             </article>
             <article className="metric-card miles">
-              <div className="metric-icon">✦</div><p>Milhas utilizadas</p><strong>{milesUsed.toLocaleString("pt-BR")}</strong><small>valor equivalente incluído no total</small>
+              <div className="metric-card-header">
+                <div className="metric-icon">✦</div>
+                <p>Milhas utilizadas</p>
+              </div>
+              <strong>{milesUsed.toLocaleString("pt-BR")}</strong>
+              <small>Valor equivalente incluído no total</small>
             </article>
           </div>
         </section>
 
         <section className="section-block">
           <div className="section-title-row compact">
-            <div><p className="eyebrow">PRÓXIMOS PASSOS</p><h2>Reservas recentes</h2></div>
-            <button className="text-button" onClick={() => viewTrip(nextTrip.id)}>Todas as reservas <span>→</span></button>
+            <div><p className="eyebrow">DESTA VIAGEM</p><h2>Próximas reservas</h2></div>
+            <button className="text-button" onClick={() => viewTrip(activeTrip.id)}>Todas as reservas <span>→</span></button>
           </div>
           <div className="reservation-list">
-            {tripReservations.slice(0, 3).map((reservation) => (
+            {upcomingReservations.map((reservation) => (
               <ReservationRow
                 key={reservation.id}
                 reservation={reservation}
@@ -626,40 +838,54 @@ function Dashboard({
                 onDownloadAttachment={downloadAttachment}
               />
             ))}
-            {!tripReservations.length && <p className="empty-inline">Nenhuma reserva cadastrada nesta viagem.</p>}
+            {!upcomingReservations.length && <p className="empty-inline">Nenhuma reserva cadastrada nesta viagem.</p>}
           </div>
-          <button className="add-inline-button" onClick={() => openModal("booking", nextTrip.id)}><span>＋</span> Adicionar reserva ou despesa</button>
+          <button className="add-inline-button" onClick={() => openModal("booking", activeTrip.id)}><span>＋</span> Adicionar reserva ou despesa</button>
         </section>
       </section>
 
       <aside className="right-column">
         <article className="cost-card">
           <div className="section-title-row compact">
-            <div><p className="eyebrow">POR CATEGORIA</p><h3>Onde vamos gastar</h3></div><button aria-label="Mais opções" title="Em desenvolvimento" disabled>•••</button>
+            <div><p className="eyebrow">POR CATEGORIA</p><h3>Onde vamos gastar</h3></div>
           </div>
-          <div className="donut-wrap"><div className="donut-chart"><div><small>TOTAL</small><strong>{money.format(totalCents / 100)}</strong></div></div></div>
+          <div className="donut-wrap">
+            <div
+              className={`donut-chart ${categories.length ? "" : "is-empty"}`}
+              style={categories.length ? { background: `conic-gradient(${donutGradient})` } : undefined}
+            >
+              <div>
+                <small>TOTAL</small>
+                <strong>{money.format(totalCents / 100)}</strong>
+              </div>
+            </div>
+          </div>
           <div className="category-list">
             {categories.map((category) => (
-              <div className="category-row" key={category.label}>
+              <div className="category-row" key={category.key}>
                 <div className="category-heading">
-                  <span><i style={{ background: category.color }} />{category.label}</span><strong>{money.format(category.value)}</strong>
+                  <span><i style={{ background: category.color }} />{category.label}</span>
+                  <strong>{money.format(category.value)} <em>{category.percent}%</em></strong>
                 </div>
                 <div className="bar-track"><span style={{ width: `${category.percent}%`, background: category.color }} /></div>
               </div>
             ))}
+            {!categories.length && (
+              <p className="empty-inline category-empty">Cadastre reservas nesta viagem para ver a divisão por categoria.</p>
+            )}
           </div>
         </article>
         <article className="collab-card">
           <div className="collab-decoration">✦</div><span className="mini-tag">PLANEJAMENTO COMPARTILHADO</span>
           <h3>Todo mundo<br />na mesma rota.</h3>
-          <p>Convide quem viaja com você e escolha quem pode editar o planejamento.</p>
-          <div className="collab-footer"><AvatarStack count={nextTrip.travelerCount} /><button onClick={() => openModal("invite", nextTrip.id)}>Convidar <span>＋</span></button></div>
+          <p>Convide quem viaja com você nesta viagem e escolha quem pode editar o planejamento.</p>
+          <div className="collab-footer"><AvatarStack count={activeTrip.travelerCount} /><button onClick={() => openModal("invite", activeTrip.id)}>Convidar <span>＋</span></button></div>
         </article>
         {nextDeadline && (
           <article className="deadline-card">
             <span className="deadline-icon">!</span>
             <div><strong>Prazo de cancelamento</strong><p>{nextDeadline.title}: <b>{nextDeadline.cancel}</b>.</p></div>
-            <button onClick={() => viewTrip(nextTrip.id)}>→</button>
+            <button onClick={() => viewTrip(activeTrip.id)}>→</button>
           </article>
         )}
       </aside>
@@ -671,6 +897,132 @@ function formatFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
+}
+
+const svgIconProps = {
+  width: 18,
+  height: 18,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  "aria-hidden": true as const,
+};
+
+function PdfDocumentIcon() {
+  return (
+    <svg {...svgIconProps}>
+      <path d="M7 3.5h7.2L19 8.3V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5H7z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" fill="none" />
+      <path d="M14 3.5V9h5" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" fill="none" />
+      <path d="M9 13.5h6M9 16.5h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ImageFallbackIcon() {
+  return (
+    <svg {...svgIconProps}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" stroke="currentColor" strokeWidth="1.8" fill="none" />
+      <circle cx="8.5" cy="9.5" r="1.3" fill="currentColor" />
+      <path d="M5.5 16.5 9.2 12.8 12.5 16l2.8-2.8 3.2 3.3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </svg>
+  );
+}
+
+function ReservationCategoryIcon({ category }: { category: string }) {
+  const props = { ...svgIconProps, width: 20, height: 20 };
+  switch (category) {
+    case "flight":
+      return (
+        <svg {...props}>
+          <path
+            d="M21 15.5l-7.5-4.8V4a1.8 1.8 0 0 0-3.6 0v6.7L2.4 15.5v2l7.5-2.2V19.5l-2.2 1.5v1.5l4.3-1.2 4.3 1.2v-1.5l-2.2-1.5v-4.2l7.5 2.2v-2z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <circle cx="12" cy="4" r="1.2" fill="currentColor" />
+        </svg>
+      );
+    case "lodging":
+      return (
+        <svg {...props}>
+          <path
+            d="M3.5 10.5L12 3.5l8.5 7v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-9z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <path d="M9.5 21v-5.5a1.5 1.5 0 0 1 1.5-1.5h2a1.5 1.5 0 0 1 1.5 1.5V21" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" fill="none" />
+          <rect x="10.5" y="7.5" width="3" height="3" rx="0.5" fill="currentColor" />
+        </svg>
+      );
+    case "car_rental":
+    case "transport":
+      return (
+        <svg {...props}>
+          <path
+            d="M4.5 15.5h15l-1.3-4.5a2 2 0 0 0-1.9-1.5H7.7a2 2 0 0 0-1.9 1.5L4.5 15.5z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <path d="M6.5 11l.9-2.7A1.5 1.5 0 0 1 8.8 7.2h6.4a1.5 1.5 0 0 1 1.4 1.1l.9 2.7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          <circle cx="7.5" cy="16" r="1.6" fill="currentColor" />
+          <circle cx="16.5" cy="16" r="1.6" fill="currentColor" />
+          <path d="M3 15.5h18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case "fuel":
+      return (
+        <svg {...props}>
+          <rect x="5.5" y="4.5" width="8" height="15" rx="1.5" stroke="currentColor" strokeWidth="1.8" fill="none" />
+          <path d="M4 19.5h11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M13.5 10h1.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.2 1.2 0 0 0 2.4 0v-4.5l-2.4-2.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <rect x="7.5" y="7" width="4" height="3" rx="0.5" fill="currentColor" />
+        </svg>
+      );
+    case "insurance":
+      return (
+        <svg {...props}>
+          <path
+            d="M12 3.5L19.2 6.5v5.5c0 4.5-3 7.8-7.2 9.3-4.2-1.5-7.2-4.8-7.2-9.3V6.5L12 3.5z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <path d="M9.2 11.8l2 2 3.8-3.8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "activity":
+      return (
+        <svg {...props}>
+          <rect x="3.5" y="5" width="17" height="14" rx="2" stroke="currentColor" strokeWidth="1.8" fill="none" />
+          <path d="M3.5 10h17" stroke="currentColor" strokeWidth="1.8" strokeDasharray="2 2" />
+          <polygon points="12,11.5 12.8,13.2 14.7,13.5 13.3,14.8 13.6,16.7 12,15.8 10.4,16.7 10.7,14.8 9.3,13.5 11.2,13.2" fill="currentColor" />
+        </svg>
+      );
+    case "food":
+      return (
+        <svg {...props}>
+          <path d="M6 3v6a2 2 0 0 0 2 2v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          <path d="M9 3v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M16 3v14M16 3c2.5 0 3.5 2 3.5 5.5S17 11 16 11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...props}>
+          <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="1.8" fill="none" />
+          <path d="M9.5 16V8h3.8a2.4 2.4 0 0 1 0 4.8H9.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <circle cx="12.5" cy="10.4" r="1.1" fill="currentColor" />
+        </svg>
+      );
+  }
 }
 
 function AttachmentThumbnail({ attachment }: { attachment: BookingAttachment }) {
@@ -691,13 +1043,18 @@ function AttachmentThumbnail({ attachment }: { attachment: BookingAttachment }) 
     };
   }, [attachment.storagePath, isImage]);
 
+  if (isImage && thumbnailUrl) {
+    return (
+      <span className="file-chip-icon image has-preview" aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={thumbnailUrl} alt="" />
+      </span>
+    );
+  }
+
   return (
-    <span
-      className={`attachment-thumbnail ${isImage ? "image" : "pdf"}`}
-      style={thumbnailUrl ? { backgroundImage: `url("${thumbnailUrl}")` } : undefined}
-      aria-hidden="true"
-    >
-      {!thumbnailUrl && (isImage ? "IMG" : "PDF")}
+    <span className={`file-chip-icon ${isImage ? "image" : "pdf"}`} aria-hidden="true">
+      {isImage ? <ImageFallbackIcon /> : <PdfDocumentIcon />}
     </span>
   );
 }
@@ -713,20 +1070,21 @@ function AttachmentCard({
   downloadAttachment: (attachment: BookingAttachment) => Promise<void>;
   removeAction?: ReactNode;
 }) {
+  const kindLabel = attachment.contentType === "application/pdf" ? "PDF" : "Imagem";
   return (
-    <article className="attachment-card">
+    <article className="file-chip">
       <AttachmentThumbnail attachment={attachment} />
-      <div className="attachment-copy">
+      <div className="file-chip-body">
         <strong title={attachment.fileName}>{attachment.fileName}</strong>
-        <small>{formatFileSize(attachment.sizeBytes)} · {attachment.contentType === "application/pdf" ? "PDF" : "Imagem"}</small>
+        <span>{formatFileSize(attachment.sizeBytes)} · {kindLabel}</span>
       </div>
-      <div className="attachment-actions">
+      <div className="file-chip-actions">
         <button
           type="button"
           aria-label={`Visualizar ${attachment.fileName}`}
           onClick={() => void previewAttachment(attachment)}
         >
-          Visualizar
+          Ver
         </button>
         <button
           type="button"
@@ -788,38 +1146,90 @@ function ReservationRow({
   onPreviewAttachment: (attachment: BookingAttachment) => Promise<void>;
   onDownloadAttachment: (attachment: BookingAttachment) => Promise<void>;
 }) {
+  const categoryClass = `cat-${reservation.category || "other"}`;
+  const statusClass = `status-${reservation.statusKey || "planned"}`;
+  const hasLinksOrFiles = Boolean(reservation.externalUrl) || reservation.attachments.length > 0;
   return (
-    <article className="reservation-row">
-      <span className={`reservation-icon ${reservation.tone}`}>{reservation.icon}</span>
-      <div className="reservation-main">
-        <span className="reservation-kind">{reservation.kind}</span><strong>{reservation.title}</strong><small>{reservation.detail}</small>
-        {reservation.attachments.length > 0 && (
-          <div className="reservation-attachments" aria-label={`Comprovantes de ${reservation.title}`}>
-            {reservation.attachments.map((attachment) => (
-              <AttachmentCard
-                key={attachment.id}
-                attachment={attachment}
-                previewAttachment={onPreviewAttachment}
-                downloadAttachment={onDownloadAttachment}
-              />
-            ))}
+    <article className={`reservation-card ${categoryClass}`}>
+      <div className="reservation-card-main">
+        <div className="reservation-card-identity">
+          <span className="reservation-icon-badge" aria-hidden="true">
+            <ReservationCategoryIcon category={reservation.category} />
+          </span>
+          <div className="reservation-card-copy">
+            <div className="reservation-card-tags">
+              <span className="category-chip">{reservation.kind}</span>
+              <span className={`status-pill ${statusClass}`}>{reservation.status}</span>
+            </div>
+            <h3>{reservation.title}</h3>
+            <p className="reservation-card-detail">{reservation.tripTitle}</p>
+            <div className="reservation-card-meta">
+              {reservation.checkInLabel ? (
+                <>
+                  <span className="meta-pill period-pill">{reservation.checkInLabel}</span>
+                  {reservation.checkOutLabel && <span className="meta-pill period-pill">{reservation.checkOutLabel}</span>}
+                </>
+              ) : (
+                <span className="meta-pill period-pill">{reservation.periodSummary}</span>
+              )}
+              {reservation.durationLabel && <span className="meta-pill duration-pill">{reservation.durationLabel}</span>}
+              <span className="meta-pill cancel-pill">{reservation.cancel}</span>
+            </div>
           </div>
-        )}
+        </div>
+        <div className="reservation-card-value">
+          <strong>{reservation.value}</strong>
+          {reservation.paymentDetail && <small>{reservation.paymentDetail}</small>}
+          {reservation.canEdit
+            ? <button type="button" className="row-menu" aria-label={`Editar ${reservation.title}`} onClick={onEdit}>Editar</button>
+            : null}
+        </div>
       </div>
-      <div className="reservation-cancel"><small>Cancelamento</small><span>{reservation.cancel}</span></div>
-      <div className="reservation-value">
-        <strong>{reservation.value}</strong>
-        {reservation.paymentDetail && <small>{reservation.paymentDetail}</small>}
-        <span className="status-pill">{reservation.status}</span>
-      </div>
-      {reservation.canEdit
-        ? <button className="row-menu" aria-label={`Editar ${reservation.title}`} onClick={onEdit}>Editar</button>
-        : <span className="row-menu-placeholder" aria-hidden="true" />}
+      {hasLinksOrFiles && (
+        <div className="reservation-attachments" aria-label={`Links e comprovantes de ${reservation.title}`}>
+          {reservation.externalUrl && (
+            <a
+              className="file-chip link-chip"
+              href={reservation.externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={reservation.externalUrl}
+            >
+              <span className="file-chip-icon link" aria-hidden="true"><LinkIcon /></span>
+              <div className="file-chip-body">
+                <strong>{reservation.externalUrlLabel || "Anúncio / fornecedor"}</strong>
+                <span className="link-chip-url">{linkHostname(reservation.externalUrl)}</span>
+              </div>
+              <div className="file-chip-actions">
+                <span className="link-chip-cta">Abrir ↗</span>
+              </div>
+            </a>
+          )}
+          {reservation.attachments.map((attachment) => (
+            <AttachmentCard
+              key={attachment.id}
+              attachment={attachment}
+              previewAttachment={onPreviewAttachment}
+              downloadAttachment={onDownloadAttachment}
+            />
+          ))}
+        </div>
+      )}
     </article>
   );
 }
 
-function TripsView({ trips, openModal, viewTrip }: { trips: Trip[]; openModal: OpenModal; viewTrip: (tripId: string) => void }) {
+function TripsView({
+  trips,
+  openModal,
+  viewTrip,
+  onRequestDeleteTrip,
+}: {
+  trips: Trip[];
+  openModal: OpenModal;
+  viewTrip: (tripId: string) => void;
+  onRequestDeleteTrip: (trip: Trip) => void;
+}) {
   return (
     <section className="content-view">
       <div className="filter-row">
@@ -830,7 +1240,19 @@ function TripsView({ trips, openModal, viewTrip }: { trips: Trip[]; openModal: O
       </div>
       <div className="trip-list-grid">
         {trips.map((trip, index) => (
-          <article className={`trip-list-card ${trip.accent}`} key={trip.id}>
+          <article
+            className={`trip-list-card ${trip.accent}`}
+            key={trip.id}
+            onClick={() => viewTrip(trip.id)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                viewTrip(trip.id);
+              }
+            }}
+          >
             <div className="trip-list-visual">
               <div className="abstract-sun" /><div className="abstract-land one" /><div className="abstract-land two" />
               <span className="trip-number">0{index + 1}</span>
@@ -838,14 +1260,25 @@ function TripsView({ trips, openModal, viewTrip }: { trips: Trip[]; openModal: O
             <div className="trip-list-content">
               <div className="trip-list-top">
                 <span className={`status-pill ${trip.status === "Planejando" ? "planning" : ""}`}>{trip.status}</span>
-                <button aria-label={`Opções de ${trip.title}`} title="Em desenvolvimento" disabled>•••</button>
+                <button
+                  type="button"
+                  className="trip-action-menu-btn"
+                  aria-label={`Excluir ${trip.title}`}
+                  title="Excluir viagem"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRequestDeleteTrip(trip);
+                  }}
+                >
+                  🗑️
+                </button>
               </div>
               <p>{trip.destination}</p>
-              <h2><button className="trip-title-button" onClick={() => viewTrip(trip.id)}>{trip.title}</button></h2>
+              <h2><span className="trip-title-text">{trip.title}</span></h2>
               <div className="trip-list-details"><span>◇ {trip.dates}</span><span>R$ {trip.total.toLocaleString("pt-BR")}</span></div>
               <div className="trip-list-footer">
                 {trip.travelerCount > 1 ? <AvatarStack count={trip.travelerCount} /> : <span className="solo-label">Somente você</span>}
-                <button onClick={() => viewTrip(trip.id)}>Ver reservas <span>→</span></button>
+                <span className="trip-view-cta">Ver reservas <span>→</span></span>
               </div>
             </div>
           </article>
@@ -878,6 +1311,13 @@ function BookingsView({
   const [filter, setFilter] = useState("Todas");
   const [sort, setSort] = useState<ReservationSort>("date_asc");
   const filters = ["Todas", "Voos", "Hospedagens", "Transportes", "Outros"];
+  const tripReservationCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const r of reservations) {
+      counts[r.tripId] = (counts[r.tripId] || 0) + 1;
+    }
+    return counts;
+  }, [reservations]);
   const tripReservations = useMemo(
     () => selectedTripId ? reservations.filter((reservation) => reservation.tripId === selectedTripId) : reservations,
     [reservations, selectedTripId],
@@ -894,35 +1334,261 @@ function BookingsView({
       : tripReservations.filter((item) => map[filter]?.includes(item.category));
     return sortReservations(filtered, sort);
   }, [filter, sort, tripReservations]);
-  const total = tripReservations.reduce((sum, reservation) => sum + reservation.valueCents, 0);
-  const paid = tripReservations.filter((reservation) => reservation.statusKey === "paid").length;
+  const financialStats = useMemo(() => {
+    let totalValueCents = 0;
+    let paidValueCents = 0;
+    let pendingValueCents = 0;
+    let paidCount = 0;
+    let pendingCount = 0;
+    let totalMiles = 0;
+    let milesFeesCents = 0;
+    const categoryTotals: Record<string, { valueCents: number; count: number }> = {};
+
+    for (const item of tripReservations) {
+      totalValueCents += item.valueCents || 0;
+
+      if (item.statusKey === "paid") {
+        paidValueCents += item.valueCents || 0;
+        paidCount += 1;
+      } else if (item.statusKey !== "cancelled") {
+        pendingValueCents += item.valueCents || 0;
+        pendingCount += 1;
+      }
+
+      if (item.paymentKind === "miles" || (item.milesAmount && item.milesAmount > 0)) {
+        totalMiles += item.milesAmount || 0;
+        milesFeesCents += item.feesCents || 0;
+      }
+
+      const cat = item.category || "other";
+      if (!categoryTotals[cat]) {
+        categoryTotals[cat] = { valueCents: 0, count: 0 };
+      }
+      categoryTotals[cat].valueCents += item.valueCents || 0;
+      categoryTotals[cat].count += 1;
+    }
+
+    const paidPercentage = totalValueCents > 0 ? Math.round((paidValueCents / totalValueCents) * 100) : 0;
+
+    const categoryBreakdown = Object.entries(categoryTotals)
+      .map(([catKey, data]) => {
+        const meta = categoryMeta[catKey] || { label: "Outros", color: "#94a3b8" };
+        const percentage = totalValueCents > 0 ? (data.valueCents / totalValueCents) * 100 : 0;
+        return {
+          key: catKey,
+          label: meta.label,
+          color: meta.color,
+          valueCents: data.valueCents,
+          count: data.count,
+          percentage,
+        };
+      })
+      .filter((cat) => cat.valueCents > 0)
+      .sort((a, b) => b.valueCents - a.valueCents);
+
+    return {
+      totalValueCents,
+      paidValueCents,
+      pendingValueCents,
+      paidCount,
+      pendingCount,
+      paidPercentage,
+      totalMiles,
+      milesFeesCents,
+      categoryBreakdown,
+    };
+  }, [tripReservations]);
+
   const nextDeadline = tripReservations
     .filter((reservation) => reservation.cancelAt && new Date(reservation.cancelAt) >= new Date())
     .sort((a, b) => String(a.cancelAt).localeCompare(String(b.cancelAt)))[0];
+
   return (
     <section className="content-view">
-      <div className="booking-trip-filter">
-        <label>
-          <span>VIAGEM</span>
-          <select aria-label="Filtrar por viagem" value={selectedTripId} onChange={(event) => setSelectedTripId(event.target.value)}>
-            <option value="">Todas as viagens</option>
-            {trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.title}</option>)}
-          </select>
-        </label>
-        {selectedTripId && <button className="text-button" onClick={() => setSelectedTripId("")}>Ver todas</button>}
+      <div className="trip-selector-pills-bar" role="tablist" aria-label="Seletor de viagem">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={selectedTripId === ""}
+          className={`trip-chip ${selectedTripId === "" ? "active" : ""}`}
+          onClick={() => setSelectedTripId("")}
+        >
+          <span className="trip-chip-icon" aria-hidden="true">✦</span>
+          <div className="trip-chip-content">
+            <span className="trip-chip-title">Todas as viagens</span>
+            <small className="trip-chip-meta">{trips.length} {trips.length === 1 ? "viagem" : "viagens"}</small>
+          </div>
+          <span className="trip-chip-badge">{reservations.length}</span>
+        </button>
+
+        {trips.map((trip) => {
+          const isSelected = selectedTripId === trip.id;
+          const count = tripReservationCounts[trip.id] || 0;
+          return (
+            <button
+              key={trip.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              className={`trip-chip ${isSelected ? "active" : ""}`}
+              onClick={() => setSelectedTripId(trip.id)}
+            >
+              <div className="trip-chip-content">
+                <span className="trip-chip-title">{trip.title}</span>
+                <small className="trip-chip-meta">
+                  {trip.destination} · {trip.dates}
+                </small>
+              </div>
+              <span className="trip-chip-badge">{count}</span>
+            </button>
+          );
+        })}
       </div>
-      <div className="booking-summary">
-        <div><small>{tripReservations.length} reservas</small><strong>{money.format(total / 100)}</strong><span>valor mapeado</span></div>
-        <div><small>Pagamentos</small><strong>{paid} de {tripReservations.length}</strong><span>itens quitados</span></div>
-        <div className="alert-summary"><small>Próximo prazo</small><strong>{nextDeadline?.cancel || "Sem prazo"}</strong><span>cancelamento gratuito</span></div>
+
+      <div className="financial-dashboard-panel">
+        <div className="financial-kpi-grid">
+          {/* 1. Total Mapeado */}
+          <div className="financial-kpi-card">
+            <div className="kpi-header">
+              <span className="kpi-label">Total Mapeado</span>
+              <span className="kpi-badge neutral">{tripReservations.length} {tripReservations.length === 1 ? "reserva" : "reservas"}</span>
+            </div>
+            <div className="kpi-value">{money.format(financialStats.totalValueCents / 100)}</div>
+            <div className="kpi-footer">
+              <span className="kpi-subtext">Custo total orçado</span>
+            </div>
+          </div>
+
+          {/* 2. Total Já Pago */}
+          <div className="financial-kpi-card paid-card">
+            <div className="kpi-header">
+              <span className="kpi-label">Já Pago</span>
+              <span className="kpi-badge success">{financialStats.paidPercentage}% quitado</span>
+            </div>
+            <div className="kpi-value">{money.format(financialStats.paidValueCents / 100)}</div>
+            <div className="kpi-progress-bar">
+              <div className="kpi-progress-fill" style={{ width: `${financialStats.paidPercentage}%` }} />
+            </div>
+            <div className="kpi-footer">
+              <span className="kpi-subtext">{financialStats.paidCount} de {tripReservations.length} itens quitados</span>
+            </div>
+          </div>
+
+          {/* 3. Total Ainda a Pagar */}
+          <div className="financial-kpi-card pending-card">
+            <div className="kpi-header">
+              <span className="kpi-label">Ainda a Pagar</span>
+              {financialStats.pendingCount > 0 ? (
+                <span className="kpi-badge warning">{financialStats.pendingCount} {financialStats.pendingCount === 1 ? "pendente" : "pendentes"}</span>
+              ) : (
+                <span className="kpi-badge success">100% pago</span>
+              )}
+            </div>
+            <div className="kpi-value">{money.format(financialStats.pendingValueCents / 100)}</div>
+            <div className="kpi-footer">
+              <span className="kpi-subtext">Valor restante a liquidar</span>
+            </div>
+          </div>
+
+          {/* 4. Milhas Utilizadas ou Próximo Prazo */}
+          {financialStats.totalMiles > 0 ? (
+            <div className="financial-kpi-card miles-card">
+              <div className="kpi-header">
+                <span className="kpi-label">Milhas Utilizadas</span>
+                <span className="kpi-badge miles">✦ Pontos</span>
+              </div>
+              <div className="kpi-value">{financialStats.totalMiles.toLocaleString("pt-BR")} <small className="kpi-unit">pts</small></div>
+              <div className="kpi-footer">
+                <span className="kpi-subtext">Taxas: {money.format(financialStats.milesFeesCents / 100)}</span>
+              </div>
+            </div>
+          ) : (
+            <div className={`financial-kpi-card ${nextDeadline ? "alert-card" : "neutral-card"}`}>
+              <div className="kpi-header">
+                <span className="kpi-label">Próximo Prazo</span>
+                <span className={`kpi-badge ${nextDeadline ? "alert" : "neutral"}`}>
+                  {nextDeadline ? "Atenção" : "Em dia"}
+                </span>
+              </div>
+              <div className="kpi-value-small">{nextDeadline?.cancel || "Sem prazos"}</div>
+              <div className="kpi-footer">
+                <span className="kpi-subtext truncate">
+                  {nextDeadline ? `${nextDeadline.title}` : "Nenhum cancelamento próximo"}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* CAMADA 2: BREAKDOWN POR CATEGORIA */}
+        {financialStats.categoryBreakdown.length > 0 && (
+          <div className="category-breakdown-panel">
+            <div className="breakdown-header">
+              <span className="breakdown-title">Distribuição do Orçamento por Categoria</span>
+              <span className="breakdown-subtitle">{financialStats.categoryBreakdown.length} {financialStats.categoryBreakdown.length === 1 ? "categoria ativa" : "categorias ativas"}</span>
+            </div>
+
+            {/* Barra segmentada contínua */}
+            <div className="stacked-category-bar">
+              {financialStats.categoryBreakdown.map((cat) => (
+                <div
+                  key={cat.key}
+                  className="stacked-bar-segment"
+                  style={{ width: `${cat.percentage}%`, backgroundColor: cat.color }}
+                  title={`${cat.label}: ${money.format(cat.valueCents / 100)} (${cat.percentage.toFixed(1)}%)`}
+                />
+              ))}
+            </div>
+
+            {/* Grid de Pills com cores e valores */}
+            <div className="category-pills-list">
+              {financialStats.categoryBreakdown.map((cat) => {
+                const filterGroup =
+                  cat.key === "flight"
+                    ? "Voos"
+                    : cat.key === "lodging"
+                      ? "Hospedagens"
+                      : ["car_rental", "transport", "fuel", "toll", "parking"].includes(cat.key)
+                        ? "Transportes"
+                        : "Outros";
+                const isFiltered = filter === filterGroup;
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    className={`category-pill-item ${isFiltered ? "active" : ""}`}
+                    onClick={() => setFilter(filter === filterGroup ? "Todas" : filterGroup)}
+                    title={`Filtrar por ${cat.label}`}
+                  >
+                    <span className="pill-dot" style={{ backgroundColor: cat.color }} />
+                    <span className="pill-name">{cat.label}</span>
+                    <span className="pill-amount">{money.format(cat.valueCents / 100)}</span>
+                    <span className="pill-percentage">{cat.percentage.toFixed(0)}%</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* CAMADA 3: SMART ALERT (quando houver milhas E próximo prazo) */}
+        {financialStats.totalMiles > 0 && nextDeadline && (
+          <div className="financial-alert-banner">
+            <div className="alert-icon">⚡</div>
+            <div className="alert-body">
+              <strong>Próximo Prazo de Cancelamento Gratuito: {nextDeadline.cancel}</strong>
+              <p>{nextDeadline.title} — Atenção para prazos de alteração sem custo.</p>
+            </div>
+          </div>
+        )}
       </div>
       <div className="filter-row">
         <div className="segmented booking-filters">
-          {filters.map((item) => <button key={item} className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{item}</button>)}
+          {filters.map((item) => <button key={item} type="button" className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{item}</button>)}
         </div>
         <div className="booking-view-options">
           <label className="booking-sort-control">
-            <span>ORDENAR POR</span>
+            <span>Ordenar por</span>
             <select
               aria-label="Ordenar reservas"
               value={sort}
@@ -935,11 +1601,10 @@ function BookingsView({
               <option value="value_asc">Menor valor</option>
             </select>
           </label>
-          <button className="secondary-button" title="Em desenvolvimento" disabled>⌕ Buscar reserva</button>
+          <button type="button" className="secondary-button" title="Em desenvolvimento" disabled>⌕ Buscar reserva</button>
         </div>
       </div>
-      <div className="booking-table-card">
-        <div className="booking-table-heading"><span>RESERVA</span><span>CANCELAMENTO</span><span>VALOR E STATUS</span><span /></div>
+      <div className="booking-list">
         {shown.map((reservation) => (
           <ReservationRow
             key={reservation.id}
@@ -949,8 +1614,19 @@ function BookingsView({
             onDownloadAttachment={downloadAttachment}
           />
         ))}
-        {!shown.length && <p className="empty-inline">Nenhuma reserva encontrada.</p>}
-        <button className="add-inline-button" onClick={() => openModal("booking", selectedTripId || undefined)}><span>＋</span> Nova reserva ou despesa</button>
+        {!shown.length && (
+          <div className="booking-empty">
+            <strong>Nenhuma reserva encontrada</strong>
+            <p>Adicione voos, hotéis ou despesas para mapear os custos da viagem.</p>
+          </div>
+        )}
+        <button type="button" className="add-booking-cta" onClick={() => openModal("booking", selectedTripId || undefined)}>
+          <span>＋</span>
+          <div>
+            <strong>Nova reserva ou despesa</strong>
+            <small>Voo, hospedagem, carro, seguro e mais</small>
+          </div>
+        </button>
       </div>
     </section>
   );
@@ -1039,10 +1715,22 @@ function ModalDialog({
     : modal || "trip";
   const [formDrafts, setFormDrafts] = useState<FormDrafts>(() => {
     const savedDrafts = readFormDrafts(draftOwnerId);
+
+    // Nova reserva sempre abre limpa (só pré-seleciona a viagem do contexto, se houver).
+    if (modal === "booking" && !editingBooking) {
+      const freshDraft = initialTripId ? { tripId: initialTripId } : {};
+      const nextDrafts = { ...savedDrafts, [draftKey]: freshDraft };
+      persistFormDrafts(draftOwnerId, nextDrafts);
+      return nextDrafts;
+    }
+
     const savedDraft = savedDrafts[draftKey] || {};
     const seededDraft = editingBooking && !Object.keys(savedDraft).length
       ? bookingToFormDraft(editingBooking)
-      : savedDraft;
+      : editingBooking
+        ? { ...bookingToFormDraft(editingBooking), ...savedDraft }
+        : savedDraft;
+
     if (!initialTripId || (modal !== "booking" && modal !== "invite")) {
       const restoredDrafts = { ...savedDrafts, [draftKey]: seededDraft };
       persistFormDrafts(draftOwnerId, restoredDrafts);
@@ -1065,8 +1753,17 @@ function ModalDialog({
   const currentDraft = formDrafts[draftKey] || {};
   const paymentType = currentDraft.paymentType || "cash";
   const bookingType = currentDraft.category || "lodging";
-  const tripStart = modal === "trip" ? currentDraft.start || "" : "";
-  const bookingStart = modal === "booking" ? currentDraft.start || "" : "";
+  useEffect(() => {
+    if (!modal) return;
+    const previousBody = document.body.style.overflow;
+    const previousHtml = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousBody || "";
+      document.documentElement.style.overflow = previousHtml || "";
+    };
+  }, [modal]);
 
   if (!modal) return null;
 
@@ -1091,7 +1788,8 @@ function ModalDialog({
       setError("Salve ou remova o comprovante selecionado antes de fechar.");
       return;
     }
-    if (discardDraft) clearDraft();
+    // Nova reserva: limpa rascunho ao fechar para o próximo open nascer vazio.
+    if (discardDraft || (modal === "booking" && !editingBooking)) clearDraft();
     setSelectedFile(null);
     setSelectedFilePreview("");
     setBusy(false);
@@ -1216,6 +1914,8 @@ function ModalDialog({
     const feesCents = parseMoneyToCents(feesRaw);
     const startsOn = String(form.get("start") || "");
     const endsOn = String(form.get("end") || "");
+    const externalUrl = String(form.get("externalUrl") || currentDraft.externalUrl || "").trim();
+    const externalUrlLabel = String(form.get("externalUrlLabel") || currentDraft.externalUrlLabel || "").trim().slice(0, 80);
     const attachment = selectedFile;
     const booking = {
       tripId: String(form.get("tripId") || ""),
@@ -1230,6 +1930,8 @@ function ModalDialog({
       feesCents: feesCents || 0,
       status: String(form.get("status")),
       freeCancellationUntil: form.get("cancelUntil") ? `${String(form.get("cancelUntil"))}T23:59:59` : null,
+      externalUrl: externalUrl || null,
+      externalUrlLabel: externalUrlLabel || null,
       file: attachment,
     };
     const validationError = validateBookingInput({
@@ -1245,6 +1947,8 @@ function ModalDialog({
       mileThousandCostCents,
       feesRaw,
       feesCents,
+      externalUrl,
+      externalUrlLabel,
       attachment,
     });
     if (validationError) {
@@ -1262,32 +1966,88 @@ function ModalDialog({
     }
   }
 
+  const tripSelectOptions = [
+    { value: "", label: "Selecione a viagem" },
+    ...trips.map((trip) => ({
+      value: trip.id,
+      label: trip.title,
+      description: trip.destination,
+    })),
+  ];
+
   return (
     <div className="modal-backdrop" role="presentation">
-      <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <section
+        className={`modal-card ${modal === "booking" ? "modal-card-booking" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+      >
         <div className="modal-header">
           <div>
             <p className="eyebrow">{modal === "trip" ? "UM NOVO DESTINO" : modal === "booking" ? "ORGANIZE SUA VIAGEM" : "VIAJAR JUNTO"}</p>
             <h2 id="modal-title">{modal === "trip" ? "Criar nova viagem" : modal === "booking" ? editingBooking ? "Editar reserva" : "Adicionar reserva" : "Convidar viajante"}</h2>
           </div>
-          <button className="modal-close" onClick={() => closeDialog()} aria-label="Fechar">×</button>
+          <button type="button" className="modal-close" onClick={() => closeDialog()} aria-label="Fechar">×</button>
         </div>
+        <div className="modal-body">
         {modal === "trip" && (
-          <form onSubmit={submitTrip} noValidate>
-            <label>Nome da viagem<input name="title" placeholder="Ex.: Verão em Floripa" minLength={2} maxLength={120} value={currentDraft.title || ""} onChange={(event) => updateDraft("title", event.target.value)} required /></label>
-            <label>Destino<input name="destination" placeholder="Cidade ou região" minLength={2} value={currentDraft.destination || ""} onChange={(event) => updateDraft("destination", event.target.value)} required /></label>
-            <div className="form-grid"><label>Data de saída<input type="date" name="start" value={currentDraft.start || ""} onChange={(event) => updateDraft("start", event.target.value)} required /></label><label>Data de chegada<input type="date" name="end" min={tripStart || undefined} value={currentDraft.end || ""} onChange={(event) => updateDraft("end", event.target.value)} required /></label></div>
-            <label>Orçamento inicial (opcional)<div className="input-prefix"><span>R$</span><input name="budget" inputMode="decimal" placeholder="0,00" value={currentDraft.budget || ""} onChange={(event) => updateDraft("budget", event.target.value)} /></div></label>
+          <form className="app-form" onSubmit={submitTrip} noValidate>
+            <label className="field">
+              <span className="field-label">Nome da viagem</span>
+              <input className="field-control" name="title" placeholder="Ex.: Verão em Floripa" minLength={2} maxLength={120} value={currentDraft.title || ""} onChange={(event) => updateDraft("title", event.target.value)} required />
+            </label>
+            <label className="field">
+              <span className="field-label">Destino</span>
+              <input className="field-control" name="destination" placeholder="Cidade ou região" minLength={2} value={currentDraft.destination || ""} onChange={(event) => updateDraft("destination", event.target.value)} required />
+            </label>
+            <div className="field">
+              <span className="field-label">Período da viagem</span>
+              <DateRangeField
+                startName="start"
+                endName="end"
+                startValue={currentDraft.start || ""}
+                endValue={currentDraft.end || ""}
+                onChange={({ start, end }) => {
+                  updateDraft("start", start);
+                  updateDraft("end", end);
+                }}
+                startRequired
+                endRequired
+                allowSameDay
+                startLabel="Saída"
+                endLabel="Chegada"
+                aria-label="Período da viagem"
+              />
+            </div>
+            <label className="field">
+              <span className="field-label">Orçamento inicial (opcional)</span>
+              <div className="input-prefix"><span>R$</span><input name="budget" inputMode="decimal" placeholder="0,00" value={currentDraft.budget || ""} onChange={(event) => updateDraft("budget", event.target.value)} /></div>
+            </label>
             {error && <p className="form-error">{error}</p>}
             <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button><button className="primary-button" disabled={busy}>{busy ? "Criando…" : "Criar viagem"}</button></div>
           </form>
         )}
         {modal === "invite" && (
-          <form onSubmit={submitInvite}>
-            <label>Viagem<select name="tripId" required value={currentDraft.tripId || ""} onChange={(event) => updateDraft("tripId", event.target.value)}><option value="" disabled>Selecione a viagem</option>{trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.title}</option>)}</select></label>
-            <label>E-mail do usuário<input name="email" type="email" placeholder="viajante@email.com" value={currentDraft.email || ""} onChange={(event) => updateDraft("email", event.target.value)} required /></label>
+          <form className="app-form" onSubmit={submitInvite}>
+            <label className="field">
+              <span className="field-label">Viagem</span>
+              <SelectField
+                name="tripId"
+                required
+                aria-label="Viagem"
+                value={currentDraft.tripId || ""}
+                onChange={(next) => updateDraft("tripId", next)}
+                options={tripSelectOptions}
+                placeholder="Selecione a viagem"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">E-mail do usuário</span>
+              <input className="field-control" name="email" type="email" placeholder="viajante@email.com" value={currentDraft.email || ""} onChange={(event) => updateDraft("email", event.target.value)} required />
+            </label>
             <fieldset>
-              <legend>Permissão na viagem</legend>
+              <legend className="field-label">Permissão na viagem</legend>
               <label className="radio-card"><input type="radio" name="permission" value="viewer" checked={(currentDraft.permission || "viewer") === "viewer"} onChange={(event) => updateDraft("permission", event.target.value)} /><span><strong>Pode visualizar</strong><small>Acompanha o roteiro, reservas e custos.</small></span></label>
               <label className="radio-card"><input type="radio" name="permission" value="editor" checked={currentDraft.permission === "editor"} onChange={(event) => updateDraft("permission", event.target.value)} /><span><strong>Pode editar</strong><small>Também cadastra e altera a viagem.</small></span></label>
             </fieldset>
@@ -1297,114 +2057,339 @@ function ModalDialog({
           </form>
         )}
         {modal === "booking" && (
-          <form onSubmit={submitBooking} noValidate>
-            <label>Viagem<select name={editingBooking ? undefined : "tripId"} required value={currentDraft.tripId || ""} disabled={Boolean(editingBooking)} onChange={(event) => updateDraft("tripId", event.target.value)}><option value="" disabled>Selecione a viagem</option>{trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.title}</option>)}</select></label>
-            {editingBooking && <input type="hidden" name="tripId" value={currentDraft.tripId || ""} />}
-            <label>Tipo de reserva
-              <select name="category" value={bookingType} onChange={(event) => updateDraft("category", event.target.value)}>
-                <option value="lodging">Hospedagem</option><option value="flight">Voo</option><option value="car_rental">Aluguel de carro</option><option value="insurance">Seguro viagem</option><option value="fuel">Combustível</option><option value="activity">Passeio</option><option value="other">Outro</option>
-              </select>
-            </label>
-            <label>Descrição<input name="title" minLength={2} maxLength={160} placeholder={bookingType === "flight" ? "Companhia e trecho" : "Nome do fornecedor ou reserva"} value={currentDraft.title || ""} onChange={(event) => updateDraft("title", event.target.value)} required /></label>
-            <div className="form-grid"><label>Início<input name="start" type="date" value={currentDraft.start || ""} onChange={(event) => updateDraft("start", event.target.value)} required /></label><label>Fim<input name="end" type="date" min={bookingStart || undefined} value={currentDraft.end || ""} onChange={(event) => updateDraft("end", event.target.value)} /></label></div>
-            <fieldset className="payment-toggle">
-              <legend>Forma de pagamento</legend>
-              <button type="button" className={paymentType === "cash" ? "selected" : ""} onClick={() => updateDraft("paymentType", "cash")}>Em reais</button>
-              <button type="button" className={paymentType === "miles" ? "selected" : ""} onClick={() => updateDraft("paymentType", "miles")}>Com milhas</button>
-            </fieldset>
-            {paymentType === "cash" ? (
-              <label>Valor<div className="input-prefix"><span>R$</span><input name="cashAmount" inputMode="decimal" placeholder="0,00" value={currentDraft.cashAmount || ""} onChange={(event) => updateDraft("cashAmount", event.target.value)} required /></div></label>
-            ) : (
-              <div className="form-grid three">
-                <label>Milhas<input name="miles" inputMode="numeric" placeholder="42.000" value={currentDraft.miles || ""} onChange={(event) => updateDraft("miles", event.target.value)} required /></label>
-                <label>Custo do milheiro<div className="input-prefix"><span>R$</span><input name="mileCost" inputMode="decimal" placeholder="28,00" value={currentDraft.mileCost || ""} onChange={(event) => updateDraft("mileCost", event.target.value)} required /></div></label>
-                <label>Taxas<div className="input-prefix"><span>R$</span><input name="fees" inputMode="decimal" placeholder="0,00" value={currentDraft.fees || ""} onChange={(event) => updateDraft("fees", event.target.value)} /></div></label>
-              </div>
-            )}
-            {paymentType === "miles" && currentDraft.miles && currentDraft.mileCost && (
-              <div className="cost-preview">
-                <small>VALOR EQUIVALENTE</small>
-                <strong>{moneyWithCents.format(calculateMilesTotalCents(
-                  Number(currentDraft.miles.replace(/\D/g, "")),
-                  parseMoneyToCents(currentDraft.mileCost),
-                  parseMoneyToCents(currentDraft.fees) || 0,
-                ) / 100)}</strong>
-                <span>{currentDraft.miles} milhas × {moneyWithCents.format((parseMoneyToCents(currentDraft.mileCost) || 0) / 100)}/milheiro{currentDraft.fees ? ` + ${moneyWithCents.format((parseMoneyToCents(currentDraft.fees) || 0) / 100)} em taxas` : ""}</span>
-              </div>
-            )}
-            <div className="form-grid">
-              <label>Estado<select name="status" value={currentDraft.status || "planned"} onChange={(event) => updateDraft("status", event.target.value)}><option value="planned">Previsto</option><option value="reserved">Reservado</option><option value="paid">Pago</option><option value="cancelled">Cancelado</option></select></label>
-              <label>Cancelamento grátis até<input name="cancelUntil" type="date" value={currentDraft.cancelUntil || ""} onChange={(event) => updateDraft("cancelUntil", event.target.value)} /></label>
-            </div>
-            {editingBooking && editingBooking.attachments.length > 0 && (
-              <section className="existing-attachments" aria-label="Comprovantes salvos">
-                <div className="attachment-section-heading">
-                  <span>COMPROVANTES SALVOS</span>
-                  <small>{editingBooking.attachments.length} {editingBooking.attachments.length === 1 ? "arquivo" : "arquivos"}</small>
-                </div>
-                {editingBooking.attachments.map((attachment) => (
-                  <AttachmentCard
-                    key={attachment.id}
-                    attachment={attachment}
-                    previewAttachment={previewAttachment}
-                    downloadAttachment={downloadAttachment}
-                    removeAction={
-                      <button
-                        type="button"
-                        className={confirmRemoveAttachmentId === attachment.id ? "confirm-remove" : "remove-attachment"}
-                        disabled={Boolean(removingAttachmentId)}
-                        onClick={() => void confirmAndRemoveAttachment(attachment)}
-                      >
-                        {removingAttachmentId === attachment.id
-                          ? "Removendo…"
-                          : confirmRemoveAttachmentId === attachment.id
-                            ? "Confirmar remoção"
-                            : "Remover"}
-                      </button>
-                    }
-                  />
-                ))}
-                {confirmRemoveAttachmentId && (
-                  <button type="button" className="keep-attachment" onClick={() => setConfirmRemoveAttachmentId("")}>Manter arquivo</button>
-                )}
-              </section>
-            )}
-            <div className="attachment-picker">
-              <label className="file-field">
-                <span className="upload-icon">⇧</span>
-                <span>
-                  <strong>{selectedFile ? "Trocar comprovante" : "Selecionar comprovante"}</strong>
-                  <small>PDF, JPG ou PNG · até 10 MB</small>
-                </span>
-                <input
-                  key={fileInputKey}
-                  name="attachment"
-                  type="file"
-                  accept=".pdf,image/png,image/jpeg"
-                  onChange={selectFile}
+          <form className="app-form booking-form" onSubmit={submitBooking} noValidate>
+            <section className="form-section">
+              <header className="form-section-header">
+                <h3>Contexto</h3>
+                <p>A qual viagem esta reserva pertence</p>
+              </header>
+              <label className="field">
+                <span className="field-label">Viagem</span>
+                <SelectField
+                  name={editingBooking ? undefined : "tripId"}
+                  required
+                  aria-label="Viagem da reserva"
+                  value={currentDraft.tripId || ""}
+                  disabled={Boolean(editingBooking)}
+                  onChange={(next) => updateDraft("tripId", next)}
+                  options={tripSelectOptions}
+                  placeholder="Selecione a viagem"
                 />
               </label>
-              {selectedFile && (
-                <article className="selected-file" aria-live="polite">
-                  <span
-                    className={`attachment-thumbnail ${selectedFile.type.startsWith("image/") ? "image" : "pdf"}`}
-                    style={selectedFilePreview ? { backgroundImage: `url("${selectedFilePreview}")` } : undefined}
-                    aria-hidden="true"
+              {editingBooking && <input type="hidden" name="tripId" value={currentDraft.tripId || ""} />}
+            </section>
+
+            <section className="form-section">
+              <header className="form-section-header">
+                <h3>Tipo da reserva</h3>
+                <p>Escolha o que melhor descreve o item</p>
+              </header>
+              <input type="hidden" name="category" value={bookingType} />
+              <div className="category-tiles" role="group" aria-label="Tipo de reserva">
+                {BOOKING_CATEGORY_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`category-tile cat-${option.value} ${bookingType === option.value ? "selected" : ""}`}
+                    aria-pressed={bookingType === option.value}
+                    onClick={() => updateDraft("category", option.value)}
                   >
-                    {!selectedFilePreview && (selectedFile.type === "application/pdf" ? "PDF" : "IMG")}
-                  </span>
-                  <div>
-                    <strong>{selectedFile.name}</strong>
-                    <small>{formatFileSize(selectedFile.size)} · Pronto para enviar ao salvar</small>
-                  </div>
-                  <button type="button" onClick={clearSelectedFile}>Remover seleção</button>
-                </article>
+                    <span className="category-tile-icon" aria-hidden="true">
+                      <ReservationCategoryIcon category={option.value} />
+                    </span>
+                    <span>{option.label}</span>
+                  </button>
+                ))}
+              </div>
+              <label className="field">
+                <span className="field-label">Descrição</span>
+                <input
+                  className="field-control"
+                  name="title"
+                  minLength={2}
+                  maxLength={160}
+                  placeholder={bookingType === "flight" ? "Companhia e trecho" : "Nome do fornecedor ou reserva"}
+                  value={currentDraft.title || ""}
+                  onChange={(event) => updateDraft("title", event.target.value)}
+                  required
+                />
+              </label>
+            </section>
+
+            <section className="form-section">
+              <header className="form-section-header">
+                <h3>Período</h3>
+                <p>
+                  {bookingType === "lodging"
+                    ? "Escolha check-in e check-out no mesmo calendário"
+                    : bookingType === "car_rental"
+                      ? "Escolha retirada e devolução no mesmo calendário"
+                      : "Selecione início e fim no mesmo calendário"}
+                </p>
+              </header>
+              <div className="field">
+                <span className="field-label">
+                  {bookingType === "lodging" ? "Check-in e check-out" : bookingType === "car_rental" ? "Retirada e devolução" : "Início e fim"}
+                </span>
+                <DateRangeField
+                  startName="start"
+                  endName="end"
+                  startValue={currentDraft.start || ""}
+                  endValue={currentDraft.end || ""}
+                  onChange={({ start, end }) => {
+                    updateDraft("start", start);
+                    updateDraft("end", end);
+                  }}
+                  startRequired
+                  allowSameDay={bookingType !== "lodging"}
+                  startLabel={bookingType === "lodging" ? "Check-in" : bookingType === "car_rental" ? "Retirada" : "Início"}
+                  endLabel={bookingType === "lodging" ? "Check-out" : bookingType === "car_rental" ? "Devolução" : "Fim"}
+                  categoryHint={bookingType}
+                  aria-label="Período da reserva"
+                />
+              </div>
+            </section>
+
+            <section className="form-section">
+              <header className="form-section-header">
+                <h3>Pagamento</h3>
+                <p>Valor em reais ou equivalente em milhas</p>
+              </header>
+              <fieldset className="payment-toggle">
+                <legend className="field-label">Forma de pagamento</legend>
+                <button type="button" className={paymentType === "cash" ? "selected" : ""} onClick={() => updateDraft("paymentType", "cash")}>Em reais</button>
+                <button type="button" className={paymentType === "miles" ? "selected" : ""} onClick={() => updateDraft("paymentType", "miles")}>Com milhas</button>
+              </fieldset>
+              {paymentType === "cash" ? (
+                <label className="field">
+                  <span className="field-label">Valor</span>
+                  <div className="input-prefix"><span>R$</span><input name="cashAmount" inputMode="decimal" placeholder="0,00" value={currentDraft.cashAmount || ""} onChange={(event) => updateDraft("cashAmount", event.target.value)} required /></div>
+                </label>
+              ) : (
+                <div className="form-grid three">
+                  <label className="field">
+                    <span className="field-label">Milhas</span>
+                    <input className="field-control" name="miles" inputMode="numeric" placeholder="42.000" value={currentDraft.miles || ""} onChange={(event) => updateDraft("miles", event.target.value)} required />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Custo do milheiro</span>
+                    <div className="input-prefix"><span>R$</span><input name="mileCost" inputMode="decimal" placeholder="28,00" value={currentDraft.mileCost || ""} onChange={(event) => updateDraft("mileCost", event.target.value)} required /></div>
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Taxas</span>
+                    <div className="input-prefix"><span>R$</span><input name="fees" inputMode="decimal" placeholder="0,00" value={currentDraft.fees || ""} onChange={(event) => updateDraft("fees", event.target.value)} /></div>
+                  </label>
+                </div>
               )}
-            </div>
+              {paymentType === "miles" && currentDraft.miles && currentDraft.mileCost && (
+                <div className="cost-preview">
+                  <small>Valor equivalente</small>
+                  <strong>{moneyWithCents.format(calculateMilesTotalCents(
+                    Number(currentDraft.miles.replace(/\D/g, "")),
+                    parseMoneyToCents(currentDraft.mileCost),
+                    parseMoneyToCents(currentDraft.fees) || 0,
+                  ) / 100)}</strong>
+                  <span>{currentDraft.miles} milhas × {moneyWithCents.format((parseMoneyToCents(currentDraft.mileCost) || 0) / 100)}/milheiro{currentDraft.fees ? ` + ${moneyWithCents.format((parseMoneyToCents(currentDraft.fees) || 0) / 100)} em taxas` : ""}</span>
+                </div>
+              )}
+              <div className="form-grid">
+                <label className="field">
+                  <span className="field-label">Estado</span>
+                  <select className="field-control" name="status" value={currentDraft.status || "planned"} onChange={(event) => updateDraft("status", event.target.value)}>
+                    {BOOKING_STATUS_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="field-label">Cancelamento grátis até</span>
+                  <DateField
+                    name="cancelUntil"
+                    value={currentDraft.cancelUntil || ""}
+                    onChange={(next) => updateDraft("cancelUntil", next)}
+                    aria-label="Cancelamento grátis até"
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section className="form-section">
+              <header className="form-section-header">
+                <h3>Link e comprovante</h3>
+                <p>Anúncio do hotel/Airbnb, locadora ou PDF/imagem</p>
+              </header>
+              <div className="form-grid">
+                <label className="field">
+                  <span className="field-label">Nome do link (alias)</span>
+                  <input
+                    className="field-control"
+                    name="externalUrlLabel"
+                    maxLength={80}
+                    placeholder="Ex.: Airbnb Alpine, Hotel Plaza…"
+                    value={currentDraft.externalUrlLabel || ""}
+                    onChange={(event) => updateDraft("externalUrlLabel", event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">URL do anúncio</span>
+                  <input
+                    className="field-control"
+                    name="externalUrl"
+                    type="url"
+                    inputMode="url"
+                    placeholder="https://www.airbnb.com.br/rooms/…"
+                    value={currentDraft.externalUrl || ""}
+                    onChange={(event) => updateDraft("externalUrl", event.target.value)}
+                  />
+                </label>
+              </div>
+              <small className="field-help">O alias aparece na lista; a URL completa só abre ao clicar.</small>
+              {editingBooking && editingBooking.attachments.length > 0 && (
+                <div className="existing-attachments" aria-label="Comprovantes salvos">
+                  <div className="attachment-section-heading">
+                    <span>Comprovantes salvos</span>
+                    <small>{editingBooking.attachments.length} {editingBooking.attachments.length === 1 ? "arquivo" : "arquivos"}</small>
+                  </div>
+                  {editingBooking.attachments.map((attachment) => (
+                    <AttachmentCard
+                      key={attachment.id}
+                      attachment={attachment}
+                      previewAttachment={previewAttachment}
+                      downloadAttachment={downloadAttachment}
+                      removeAction={
+                        <button
+                          type="button"
+                          className={confirmRemoveAttachmentId === attachment.id ? "confirm-remove" : "remove-attachment"}
+                          disabled={Boolean(removingAttachmentId)}
+                          onClick={() => void confirmAndRemoveAttachment(attachment)}
+                        >
+                          {removingAttachmentId === attachment.id
+                            ? "Removendo…"
+                            : confirmRemoveAttachmentId === attachment.id
+                              ? "Confirmar remoção"
+                              : "Remover"}
+                        </button>
+                      }
+                    />
+                  ))}
+                  {confirmRemoveAttachmentId && (
+                    <button type="button" className="keep-attachment" onClick={() => setConfirmRemoveAttachmentId("")}>Manter arquivo</button>
+                  )}
+                </div>
+              )}
+              <div className="attachment-picker">
+                <label className="file-field">
+                  <span className="upload-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                      <path d="M12 16V5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                      <path d="m8 9 4-4 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M5 19h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                  <span>
+                    <strong>{selectedFile ? "Trocar comprovante" : "Selecionar comprovante"}</strong>
+                    <small>Arraste mentalmente: clique para escolher o arquivo</small>
+                  </span>
+                  <input
+                    key={fileInputKey}
+                    name="attachment"
+                    type="file"
+                    accept=".pdf,image/png,image/jpeg"
+                    onChange={selectFile}
+                  />
+                </label>
+                {selectedFile && (
+                  <article className="file-chip selected-file-chip" aria-live="polite">
+                    <span className={`file-chip-icon ${selectedFile.type.startsWith("image/") ? "image" : "pdf"} has-preview`} aria-hidden="true">
+                      {selectedFilePreview
+                        ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={selectedFilePreview} alt="" />
+                        )
+                        : selectedFile.type === "application/pdf" ? <PdfDocumentIcon /> : <ImageFallbackIcon />}
+                    </span>
+                    <div className="file-chip-body">
+                      <strong>{selectedFile.name}</strong>
+                      <span>{formatFileSize(selectedFile.size)} · Pronto para enviar ao salvar</span>
+                    </div>
+                    <div className="file-chip-actions">
+                      <button type="button" className="remove-attachment" onClick={clearSelectedFile}>Remover</button>
+                    </div>
+                  </article>
+                )}
+              </div>
+            </section>
+
             {error && <p className="form-error">{error}</p>}
-            <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button><button className="primary-button" disabled={busy || !trips.length}>{busy ? selectedFile ? "Enviando comprovante…" : "Salvando…" : editingBooking ? "Salvar alterações" : "Salvar reserva"}</button></div>
+            <div className="modal-actions">
+              <button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button>
+              <button className="primary-button" disabled={busy || !trips.length}>
+                {busy ? selectedFile ? "Enviando comprovante…" : "Salvando…" : editingBooking ? "Salvar alterações" : "Salvar reserva"}
+              </button>
+            </div>
           </form>
         )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ConfirmDeleteTripDialog({
+  trip,
+  reservationCount,
+  onClose,
+  onConfirm,
+  busy,
+  error,
+}: {
+  trip: Trip;
+  reservationCount: number;
+  onClose: () => void;
+  onConfirm: () => void;
+  busy: boolean;
+  error?: string;
+}) {
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section
+        className="modal-card modal-card-danger"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-trip-title"
+      >
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow danger-eyebrow">AÇÃO DESTRUTIVA</p>
+            <h2 id="delete-trip-title">Excluir viagem?</h2>
+          </div>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Fechar">×</button>
+        </div>
+        <div className="modal-body">
+          <p className="delete-warning-text">
+            Tem certeza que deseja excluir permanentemente a viagem <strong>{trip.title}</strong> ({trip.destination})?
+          </p>
+          <div className="delete-impact-box">
+            <span className="impact-icon" aria-hidden="true">⚠️</span>
+            <div>
+              <strong>Esta ação é irreversível.</strong>
+              <p>
+                {reservationCount > 0
+                  ? `Todas as ${reservationCount} ${reservationCount === 1 ? "reserva" : "reservas"}, comprovantes e convites desta viagem serão removidos.`
+                  : "Todos os dados e convites desta viagem serão permanentemente removidos."}
+              </p>
+            </div>
+          </div>
+          {error && <p className="form-error">{error}</p>}
+          <div className="modal-actions">
+            <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
+              Cancelar
+            </button>
+            <button type="button" className="danger-button" onClick={onConfirm} disabled={busy}>
+              {busy ? "Excluindo…" : "Sim, excluir viagem"}
+            </button>
+          </div>
+        </div>
       </section>
     </div>
   );
@@ -1423,12 +2408,30 @@ export default function Home() {
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
   const [notice, setNotice] = useState("");
   const [attachmentPreview, setAttachmentPreview] = useState<{ attachment: BookingAttachment; signedUrl: string } | null>(null);
+  const [tripToDelete, setTripToDelete] = useState<Trip | null>(null);
+  const [deleteTripBusy, setDeleteTripBusy] = useState(false);
+  const [deleteTripError, setDeleteTripError] = useState("");
 
   const loadTrips = useCallback(async (currentUserId: string) => {
-    const { data, error } = await supabase
+    const bookingsSelect =
+      "id,category,title,provider,starts_at,ends_at,status,payment_kind,cash_amount_cents,miles_amount,mile_thousand_cost_cents,fees_cents,free_cancellation_until,external_url,updated_at,booking_attachments(id,storage_path,file_name,content_type,size_bytes,created_at)";
+    const bookingsSelectLegacy =
+      "id,category,title,provider,starts_at,ends_at,status,payment_kind,cash_amount_cents,miles_amount,mile_thousand_cost_cents,fees_cents,free_cancellation_until,updated_at,booking_attachments(id,storage_path,file_name,content_type,size_bytes,created_at)";
+    const tripSelect = (bookingsFields: string) =>
+      `id,owner_id,title,destination,starts_on,ends_on,status,trip_members(user_id,role),bookings(${bookingsFields})`;
+
+    let { data, error } = await supabase
       .from("trips")
-      .select("id,owner_id,title,destination,starts_on,ends_on,status,trip_members(user_id,role),bookings(id,category,title,starts_at,ends_at,status,payment_kind,cash_amount_cents,miles_amount,mile_thousand_cost_cents,fees_cents,free_cancellation_until,updated_at,booking_attachments(id,storage_path,file_name,content_type,size_bytes,created_at))")
+      .select(tripSelect(bookingsSelect))
       .order("starts_on", { ascending: true });
+
+    // Before migration 202607270001 is applied, external_url is unknown.
+    if (error && /external_url/i.test(error.message)) {
+      ({ data, error } = await supabase
+        .from("trips")
+        .select(tripSelect(bookingsSelectLegacy))
+        .order("starts_on", { ascending: true }));
+    }
 
     if (error) {
       setNotice(error.message);
@@ -1453,12 +2456,12 @@ export default function Home() {
       const valueCents = booking.payment_kind === "miles"
         ? calculateMilesTotalCents(booking.miles_amount, booking.mile_thousand_cost_cents, booking.fees_cents || 0)
         : (booking.cash_amount_cents || 0) + (booking.fees_cents || 0);
-      const startsAt = booking.starts_at
-        ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(booking.starts_at)).replace(".", "")
-        : "Sem data";
+      const startsOn = toDateOnly(booking.starts_at);
+      const endsOn = toDateOnly(booking.ends_at);
+      const period = formatBookingPeriod(booking.category, startsOn, endsOn, trip.title);
       const cancelAt = booking.free_cancellation_until;
       const cancel = cancelAt
-        ? `Grátis até ${new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(cancelAt)).replace(".", "")}`
+        ? `Grátis até ${new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", timeZone: "UTC" }).format(new Date(toDateOnly(cancelAt) ? `${toDateOnly(cancelAt)}T12:00:00Z` : cancelAt)).replace(".", "")}`
         : "Política não informada";
       const category = categoryMeta[booking.category] || categoryMeta.other;
       const visual = categoryIcons[booking.category] || { icon: "◇", tone: "blue" };
@@ -1472,14 +2475,21 @@ export default function Home() {
         kind: category.label,
         category: booking.category,
         title: booking.title,
-        detail: `${startsAt} · ${trip.title}`,
+        detail: period.detailLine,
+        tripTitle: trip.title,
+        periodSummary: period.summary,
+        durationLabel: period.durationLabel,
+        checkInLabel: period.checkInLabel,
+        checkOutLabel: period.checkOutLabel,
+        externalUrl: ("external_url" in booking ? booking.external_url : null) || null,
+        externalUrlLabel: booking.provider || null,
         value: money.format(valueCents / 100),
         paymentDetail: booking.payment_kind === "miles"
           ? `${milesDetail}${booking.fees_cents ? ` + ${money.format(booking.fees_cents / 100)} em taxas` : ""}`
           : "",
         valueCents,
-        startsOn: booking.starts_at?.slice(0, 10) || "",
-        endsOn: booking.ends_at?.slice(0, 10) || "",
+        startsOn,
+        endsOn,
         paymentKind: booking.payment_kind as "cash" | "miles",
         cashAmountCents: booking.cash_amount_cents,
         milesAmount: booking.miles_amount || 0,
@@ -1606,6 +2616,8 @@ export default function Home() {
       mile_thousand_cost_cents: booking.mileThousandCostCents,
       fees_cents: booking.feesCents,
       free_cancellation_until: booking.freeCancellationUntil,
+      external_url: booking.externalUrl,
+      provider: booking.externalUrlLabel,
     };
     let savedBookingId = bookingId || "";
     if (!bookingId) {
@@ -1766,7 +2778,15 @@ export default function Home() {
     setModal(null);
     setModalTripId("");
     setModalBookingId("");
+    document.body.style.overflow = "";
+    document.documentElement.style.overflow = "";
   }
+
+  useEffect(() => {
+    if (modal) return;
+    document.body.style.overflow = "";
+    document.documentElement.style.overflow = "";
+  }, [modal]);
 
   function viewTrip(tripId: string) {
     setSelectedTripId(tripId);
@@ -1791,9 +2811,39 @@ export default function Home() {
       <Sidebar active={active} setActive={navigateFromMenu} user={session.user} signOut={() => void supabase.auth.signOut()} />
       <main className="app-main">
         {notice && <button className="notice-toast" onClick={() => setNotice("")}>{notice}<span>×</span></button>}
-        <Header active={active} openModal={openModal} user={session.user} />
-        {active === "dashboard" && <Dashboard trips={trips} reservations={reservationItems} viewTrip={viewTrip} openModal={openModal} previewAttachment={previewAttachment} downloadAttachment={downloadAttachment} />}
-        {active === "trips" && <TripsView trips={trips} openModal={openModal} viewTrip={viewTrip} />}
+        <Header
+          active={active}
+          openModal={openModal}
+          user={session.user}
+          overviewTrip={active === "dashboard" ? (trips.find((trip) => trip.id === selectedTripId) || trips[0] || null) : null}
+        />
+        {active === "dashboard" && (
+          <Dashboard
+            trips={trips}
+            reservations={reservationItems}
+            selectedTripId={selectedTripId}
+            setSelectedTripId={setSelectedTripId}
+            viewTrip={viewTrip}
+            openModal={openModal}
+            previewAttachment={previewAttachment}
+            downloadAttachment={downloadAttachment}
+            onRequestDeleteTrip={(trip) => {
+              setDeleteTripError("");
+              setTripToDelete(trip);
+            }}
+          />
+        )}
+        {active === "trips" && (
+          <TripsView
+            trips={trips}
+            openModal={openModal}
+            viewTrip={viewTrip}
+            onRequestDeleteTrip={(trip) => {
+              setDeleteTripError("");
+              setTripToDelete(trip);
+            }}
+          />
+        )}
         {active === "bookings" && <BookingsView openModal={openModal} reservations={reservationItems} trips={trips} selectedTripId={selectedTripId} setSelectedTripId={setSelectedTripId} previewAttachment={previewAttachment} downloadAttachment={downloadAttachment} />}
         {active === "invites" && <InvitesView openModal={openModal} invitations={invitations} respond={respondToInvitation} />}
       </main>
@@ -1804,27 +2854,66 @@ export default function Home() {
           </button>
         ))}
       </nav>
-      <ModalDialog
-        key={`${modal || "closed"}:${modalTripId}:${modalBookingId}`}
-        modal={modal}
-        close={closeModal}
-        initialTripId={modalTripId}
-        editingBooking={reservationItems.find((reservation) => reservation.id === modalBookingId) || null}
-        draftOwnerId={session.user.id}
-        trips={trips}
-        addTrip={addTrip}
-        saveBooking={saveBooking}
-        sendInvite={sendInvite}
-        previewAttachment={previewAttachment}
-        downloadAttachment={downloadAttachment}
-        removeAttachment={removeAttachment}
-      />
+      {modal && (
+        <ModalDialog
+          key={`${modal}:${modalTripId}:${modalBookingId}`}
+          modal={modal}
+          close={closeModal}
+          initialTripId={modalTripId}
+          editingBooking={reservationItems.find((reservation) => reservation.id === modalBookingId) || null}
+          draftOwnerId={session.user.id}
+          trips={trips}
+          addTrip={addTrip}
+          saveBooking={saveBooking}
+          sendInvite={sendInvite}
+          previewAttachment={previewAttachment}
+          downloadAttachment={downloadAttachment}
+          removeAttachment={removeAttachment}
+        />
+      )}
       {attachmentPreview && (
         <AttachmentPreviewDialog
           attachment={attachmentPreview.attachment}
           signedUrl={attachmentPreview.signedUrl}
           close={() => setAttachmentPreview(null)}
           download={downloadAttachment}
+        />
+      )}
+      {tripToDelete && (
+        <ConfirmDeleteTripDialog
+          trip={tripToDelete}
+          reservationCount={reservationItems.filter((r) => r.tripId === tripToDelete.id).length}
+          onClose={() => {
+            if (!deleteTripBusy) {
+              setTripToDelete(null);
+              setDeleteTripError("");
+            }
+          }}
+          onConfirm={async () => {
+            if (!tripToDelete) return;
+            setDeleteTripBusy(true);
+            setDeleteTripError("");
+            try {
+              const { error } = await supabase.from("trips").delete().eq("id", tripToDelete.id);
+              if (error) throw error;
+
+              const deletedId = tripToDelete.id;
+              const deletedTitle = tripToDelete.title;
+              setTrips((prev) => prev.filter((t) => t.id !== deletedId));
+              setReservationItems((prev) => prev.filter((r) => r.tripId !== deletedId));
+              if (selectedTripId === deletedId) {
+                setSelectedTripId("");
+              }
+              setNotice(`Viagem "${deletedTitle}" excluída com sucesso.`);
+              setTripToDelete(null);
+            } catch (err) {
+              setDeleteTripError(explainAppError(err));
+            } finally {
+              setDeleteTripBusy(false);
+            }
+          }}
+          busy={deleteTripBusy}
+          error={deleteTripError}
         />
       )}
     </div>
