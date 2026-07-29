@@ -1,0 +1,207 @@
+export type ShoppingStatus = "idea" | "researching" | "ready" | "purchased" | "skipped";
+export type ShoppingPriority = "low" | "medium" | "high" | "essential";
+export type ShoppingSourceType = "online" | "physical";
+
+export type ShoppingSource = {
+  id: string;
+  itemId: string;
+  sourceType: ShoppingSourceType;
+  isPreferred: boolean;
+  storeName: string;
+  productUrl: string;
+  cityName: string;
+  address: string;
+  mapUrl: string;
+  openingHours: string;
+  observedPriceCents: number | null;
+  currency: string;
+  availability: string;
+  visitOn: string;
+  deliveryDestination: string;
+  acceptsPackagesConfirmed: boolean | null;
+  acceptanceFrom: string;
+  deliverBy: string;
+  estimatedDeliveryDays: number | null;
+  bufferDays: number;
+  purchaseBy: string;
+  reminderOn: string;
+  trackingCode: string;
+  trackingUrl: string;
+  notes: string;
+};
+
+export type ShoppingImage = {
+  id: string;
+  itemId: string;
+  storagePath: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  isPrimary: boolean;
+  position: number;
+  signedUrl?: string;
+};
+
+export type ShoppingItem = {
+  id: string;
+  listId: string;
+  title: string;
+  description: string;
+  category: string;
+  status: ShoppingStatus;
+  priority: ShoppingPriority;
+  quantity: number;
+  brand: string;
+  model: string;
+  size: string;
+  color: string;
+  sku: string;
+  recipient: string;
+  targetPriceCents: number | null;
+  actualPriceCents: number | null;
+  currency: string;
+  practicalNotes: string;
+  purchasedAt: string | null;
+  position: number;
+  updatedAt: string;
+  sources: ShoppingSource[];
+  images: ShoppingImage[];
+};
+
+export type ShoppingList = {
+  id: string;
+  tripId: string;
+  title: string;
+  notes: string;
+  position: number;
+  canEdit: boolean;
+  items: ShoppingItem[];
+};
+
+export type ShoppingItemDraft = {
+  listId: string;
+  title: string;
+  description: string;
+  category: string;
+  status: ShoppingStatus;
+  priority: ShoppingPriority;
+  quantity: number;
+  brand: string;
+  model: string;
+  size: string;
+  color: string;
+  sku: string;
+  recipient: string;
+  targetPriceCents: number | null;
+  actualPriceCents: number | null;
+  currency: string;
+  practicalNotes: string;
+  source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">;
+  imageFiles: File[];
+  legibilityMode: boolean;
+};
+
+export const shoppingStatusMeta: Record<ShoppingStatus, { label: string; tone: string }> = {
+  idea: { label: "Ideia", tone: "neutral" },
+  researching: { label: "Pesquisando", tone: "blue" },
+  ready: { label: "Pronto para comprar", tone: "gold" },
+  purchased: { label: "Comprado", tone: "green" },
+  skipped: { label: "Descartado", tone: "slate" },
+};
+
+export const shoppingPriorityMeta: Record<ShoppingPriority, { label: string; icon: string }> = {
+  low: { label: "Baixa", icon: "○" },
+  medium: { label: "Média", icon: "◇" },
+  high: { label: "Alta", icon: "!" },
+  essential: { label: "Essencial", icon: "★" },
+};
+
+export const shoppingCategories = [
+  ["electronics", "Eletrônicos"],
+  ["clothing", "Roupas"],
+  ["beauty", "Beleza"],
+  ["food", "Comidas e bebidas"],
+  ["gifts", "Presentes"],
+  ["home", "Casa"],
+  ["sports", "Esporte"],
+  ["collectibles", "Colecionáveis"],
+  ["other", "Outros"],
+] as const;
+
+export function calculatePurchaseBy(
+  deliverBy: string,
+  estimatedDeliveryDays: number | null,
+  bufferDays: number,
+) {
+  if (!deliverBy || estimatedDeliveryDays === null) return "";
+  const date = new Date(`${deliverBy}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - estimatedDeliveryDays - bufferDays);
+  return date.toISOString().slice(0, 10);
+}
+
+export function validateShoppingDraft(draft: ShoppingItemDraft) {
+  if (!draft.listId) return "Escolha uma lista.";
+  if (draft.title.trim().length < 2) return "Informe um item com pelo menos 2 caracteres.";
+  if (draft.title.trim().length > 180) return "O nome do item deve ter no máximo 180 caracteres.";
+  if (draft.quantity <= 0) return "A quantidade deve ser maior que zero.";
+  if (draft.description.length > 4000) return "A descrição deve ter no máximo 4.000 caracteres.";
+  if (draft.imageFiles.length > 5) return "Anexe no máximo 5 imagens por item.";
+  const urls = [
+    ["Link do produto", draft.source.productUrl],
+    ["Google Maps", draft.source.mapUrl],
+    ["Rastreamento", draft.source.trackingUrl],
+  ];
+  for (const [label, value] of urls) {
+    if (value && !/^https?:\/\//i.test(value)) return `${label}: use um endereço iniciado por http:// ou https://.`;
+  }
+  if (
+    draft.source.sourceType === "online"
+    && draft.source.acceptanceFrom
+    && draft.source.deliverBy
+    && draft.source.deliverBy < draft.source.acceptanceFrom
+  ) {
+    return "A data limite de entrega não pode ser anterior ao início do recebimento.";
+  }
+  return null;
+}
+
+export async function compressShoppingImage(file: File, legibilityMode = false) {
+  if (!file.type.startsWith("image/")) throw new Error(`${file.name} não é uma imagem válida.`);
+
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const maxDimension = legibilityMode ? 2000 : 1600;
+  const initialScale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+  let width = Math.max(1, Math.round(bitmap.width * initialScale));
+  let height = Math.max(1, Math.round(bitmap.height * initialScale));
+  let quality = legibilityMode ? 0.86 : 0.8;
+  const targetBytes = legibilityMode ? 700 * 1024 : 450 * 1024;
+  let blob: Blob | null = null;
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) throw new Error("Seu navegador não conseguiu processar a imagem.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(bitmap, 0, 0, width, height);
+    blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+    if (!blob) throw new Error("Não foi possível converter a imagem para WebP.");
+    if (blob.size <= targetBytes || width <= 900) break;
+    quality = Math.max(0.68, quality - 0.05);
+    width = Math.round(width * 0.88);
+    height = Math.round(height * 0.88);
+  }
+
+  bitmap.close();
+  if (!blob) throw new Error("Não foi possível processar a imagem.");
+  const baseName = file.name.replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "-") || "item";
+  return {
+    file: new File([blob], `${baseName}.webp`, { type: "image/webp" }),
+    width,
+    height,
+  };
+}

@@ -3,6 +3,33 @@
 import { type ChangeEvent, FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+
+async function consumeOAuthSessionFromUrl() {
+  if (typeof window === "undefined" || !window.location.hash.includes("access_token=")) {
+    return null;
+  }
+
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const accessToken = params.get("access_token");
+  const refreshToken = params.get("refresh_token");
+
+  if (!accessToken || !refreshToken) return null;
+
+  const { data, error } = await supabase.auth.setSession({
+    access_token: accessToken,
+    refresh_token: refreshToken,
+  });
+
+  if (error) throw error;
+
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${window.location.pathname}${window.location.search}`,
+  );
+
+  return data.session;
+}
 import { explainAppError, validateAttachmentInput, validateBookingInput, validateTripInput } from "@/lib/validation";
 import { calculateMilesTotalCents, centsToInputValue, parseMoneyToCents } from "@/lib/money";
 import { sortReservations, type ReservationSort } from "@/lib/reservation-sort";
@@ -19,8 +46,16 @@ import {
   type ItineraryStop,
   type ItineraryStopDraft,
 } from "@/lib/itinerary";
+import { ShoppingDialog, ShoppingView, type ShoppingDialogState } from "@/app/shopping";
+import {
+  compressShoppingImage,
+  type ShoppingItem,
+  type ShoppingItemDraft,
+  type ShoppingList,
+  type ShoppingSource,
+} from "@/lib/shopping";
 
-type View = "dashboard" | "trips" | "bookings" | "itinerary" | "invites";
+type View = "dashboard" | "trips" | "bookings" | "itinerary" | "shopping" | "invites";
 type Modal = "trip" | "booking" | "invite" | null;
 type OpenModal = (modal: Exclude<Modal, null>, tripId?: string, bookingId?: string) => void;
 type FormDrafts = Record<string, Record<string, string>>;
@@ -153,6 +188,82 @@ type InvitationItem = {
   direction: "received" | "sent";
 };
 
+type ShoppingImageRow = {
+  id: string;
+  item_id: string;
+  storage_path: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  width: number | null;
+  height: number | null;
+  is_primary: boolean;
+  position: number;
+};
+
+type ShoppingSourceRow = {
+  id: string;
+  item_id: string;
+  source_type: ShoppingSource["sourceType"];
+  is_preferred: boolean;
+  store_name: string | null;
+  product_url: string | null;
+  city_name: string | null;
+  address: string | null;
+  map_url: string | null;
+  opening_hours: string | null;
+  observed_price_cents: number | null;
+  currency: string;
+  availability: string | null;
+  visit_on: string | null;
+  delivery_destination: string | null;
+  accepts_packages_confirmed: boolean | null;
+  acceptance_from: string | null;
+  deliver_by: string | null;
+  estimated_delivery_days: number | null;
+  buffer_days: number;
+  purchase_by: string | null;
+  reminder_on: string | null;
+  tracking_code: string | null;
+  tracking_url: string | null;
+  notes: string | null;
+};
+
+type ShoppingItemRow = {
+  id: string;
+  list_id: string;
+  title: string;
+  description: string | null;
+  category: string;
+  status: ShoppingItem["status"];
+  priority: ShoppingItem["priority"];
+  quantity: number;
+  brand: string | null;
+  model: string | null;
+  size: string | null;
+  color: string | null;
+  sku: string | null;
+  recipient: string | null;
+  target_price_cents: number | null;
+  actual_price_cents: number | null;
+  currency: string;
+  practical_notes: string | null;
+  purchased_at: string | null;
+  position: number;
+  updated_at: string;
+  shopping_item_sources: ShoppingSourceRow[];
+  shopping_item_images: ShoppingImageRow[];
+};
+
+type ShoppingListRow = {
+  id: string;
+  trip_id: string;
+  title: string;
+  notes: string | null;
+  position: number;
+  shopping_items: ShoppingItemRow[];
+};
+
 const money = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -171,6 +282,7 @@ const navItems: { id: View; label: string; icon: string }[] = [
   { id: "trips", label: "Minhas viagens", icon: "◇" },
   { id: "bookings", label: "Reservas e custos", icon: "▤" },
   { id: "itinerary", label: "Roteiro", icon: "⌖" },
+  { id: "shopping", label: "Lista de compras", icon: "◇" },
   { id: "invites", label: "Convites", icon: "✦" },
 ];
 
@@ -242,6 +354,11 @@ const pageCopy: Record<View, { eyebrow: string; title: string; description: stri
     eyebrow: "Cada parada, no seu tempo",
     title: "Roteiro",
     description: "Cidades, lugares e ideias organizados dia a dia.",
+  },
+  shopping: {
+    eyebrow: "Desejos bem planejados",
+    title: "Lista de compras",
+    description: "Produtos, lojas e prazos de entrega à mão durante a viagem.",
   },
   invites: {
     eyebrow: "Viajar junto é melhor",
@@ -567,12 +684,14 @@ function Header({
   active,
   openModal,
   openItinerary,
+  openShopping,
   user,
   overviewTrip,
 }: {
   active: View;
   openModal: OpenModal;
   openItinerary?: () => void;
+  openShopping?: () => void;
   user: User;
   overviewTrip?: Trip | null;
 }) {
@@ -582,6 +701,8 @@ function Header({
   const actionModal: Exclude<Modal, null> = active === "bookings" ? "booking" : active === "invites" ? "invite" : active === "dashboard" ? "booking" : "trip";
   const actionLabel = active === "itinerary"
     ? "Nova cidade"
+    : active === "shopping"
+      ? "Novo item"
     : active === "bookings" || active === "dashboard"
     ? "Nova reserva"
     : active === "invites"
@@ -605,9 +726,10 @@ function Header({
           className="primary-button"
           onClick={() => {
             if (active === "itinerary") openItinerary?.();
+            else if (active === "shopping") openShopping?.();
             else openModal(actionModal, active === "dashboard" ? overviewTrip?.id : undefined);
           }}
-          disabled={active === "itinerary" && !openItinerary}
+          disabled={(active === "itinerary" && !openItinerary) || (active === "shopping" && !openShopping)}
         >
           <span>＋</span>{actionLabel}
         </button>
@@ -2069,10 +2191,46 @@ function ModalDialog({
               <span className="field-label">E-mail do usuário</span>
               <input className="field-control" name="email" type="email" placeholder="viajante@email.com" value={currentDraft.email || ""} onChange={(event) => updateDraft("email", event.target.value)} required />
             </label>
-            <fieldset>
+            <fieldset className="permission-fieldset">
               <legend className="field-label">Permissão na viagem</legend>
-              <label className="radio-card"><input type="radio" name="permission" value="viewer" checked={(currentDraft.permission || "viewer") === "viewer"} onChange={(event) => updateDraft("permission", event.target.value)} /><span><strong>Pode visualizar</strong><small>Acompanha o roteiro, reservas e custos.</small></span></label>
-              <label className="radio-card"><input type="radio" name="permission" value="editor" checked={currentDraft.permission === "editor"} onChange={(event) => updateDraft("permission", event.target.value)} /><span><strong>Pode editar</strong><small>Também cadastra e altera a viagem.</small></span></label>
+              <div className="permission-tile-grid">
+                <label className={`permission-tile ${(currentDraft.permission || "viewer") === "viewer" ? "selected" : ""}`}>
+                  <input
+                    type="radio"
+                    name="permission"
+                    value="viewer"
+                    checked={(currentDraft.permission || "viewer") === "viewer"}
+                    onChange={(event) => updateDraft("permission", event.target.value)}
+                    className="sr-only"
+                  />
+                  <div className="permission-tile-header">
+                    <div className="permission-tile-icon viewer" aria-hidden="true">👁</div>
+                    <div className="permission-tile-badge">{(currentDraft.permission || "viewer") === "viewer" ? "✓" : ""}</div>
+                  </div>
+                  <div className="permission-tile-body">
+                    <strong>Pode visualizar</strong>
+                    <small>Acompanha o roteiro, reservas e custos da viagem.</small>
+                  </div>
+                </label>
+                <label className={`permission-tile ${currentDraft.permission === "editor" ? "selected" : ""}`}>
+                  <input
+                    type="radio"
+                    name="permission"
+                    value="editor"
+                    checked={currentDraft.permission === "editor"}
+                    onChange={(event) => updateDraft("permission", event.target.value)}
+                    className="sr-only"
+                  />
+                  <div className="permission-tile-header">
+                    <div className="permission-tile-icon editor" aria-hidden="true">✏</div>
+                    <div className="permission-tile-badge">{currentDraft.permission === "editor" ? "✓" : ""}</div>
+                  </div>
+                  <div className="permission-tile-body">
+                    <strong>Pode editar</strong>
+                    <small>Cadastra e altera roteiros, reservas e viajantes.</small>
+                  </div>
+                </label>
+              </div>
             </fieldset>
             <p className="form-note">O acesso só será liberado depois que o usuário aceitar o convite.</p>
             {error && <p className="form-error">{error}</p>}
@@ -2430,6 +2588,8 @@ export default function Home() {
   const [reservationItems, setReservationItems] = useState<ReservationItem[]>([]);
   const [itineraryStops, setItineraryStops] = useState<ItineraryStop[]>([]);
   const [itineraryDialog, setItineraryDialog] = useState<ItineraryDialogState | null>(null);
+  const [shoppingLists, setShoppingLists] = useState<ShoppingList[]>([]);
+  const [shoppingDialog, setShoppingDialog] = useState<ShoppingDialogState | null>(null);
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
   const [notice, setNotice] = useState("");
   const [attachmentPreview, setAttachmentPreview] = useState<{ attachment: BookingAttachment; signedUrl: string } | null>(null);
@@ -2621,6 +2781,101 @@ export default function Home() {
       })).sort(compareItineraryStops));
     }
 
+    const shoppingRequest = await supabase
+      .from("shopping_lists")
+      .select("id,trip_id,title,notes,position,shopping_items(id,list_id,title,description,category,status,priority,quantity,brand,model,size,color,sku,recipient,target_price_cents,actual_price_cents,currency,practical_notes,purchased_at,position,updated_at,shopping_item_sources(id,item_id,source_type,is_preferred,store_name,product_url,city_name,address,map_url,opening_hours,observed_price_cents,currency,availability,visit_on,delivery_destination,accepts_packages_confirmed,acceptance_from,deliver_by,estimated_delivery_days,buffer_days,purchase_by,reminder_on,tracking_code,tracking_url,notes),shopping_item_images(id,item_id,storage_path,file_name,content_type,size_bytes,width,height,is_primary,position))")
+      .order("position", { ascending: true });
+
+    if (shoppingRequest.error) {
+      const missingShoppingSchema = shoppingRequest.error.code === "42P01"
+        || /shopping_lists|schema cache/i.test(shoppingRequest.error.message);
+      setShoppingLists([]);
+      if (!missingShoppingSchema) setNotice(shoppingRequest.error.message);
+    } else {
+      const shoppingRows = (shoppingRequest.data || []) as unknown as ShoppingListRow[];
+      const imageRows = shoppingRows.flatMap((list) =>
+        list.shopping_items.flatMap((item) => item.shopping_item_images || []));
+      const signedImageUrls = new Map<string, string>();
+      await Promise.all(imageRows.map(async (image) => {
+        const { data: signed } = await supabase.storage
+          .from("shopping-images")
+          .createSignedUrl(image.storage_path, 3600);
+        if (signed?.signedUrl) signedImageUrls.set(image.id, signed.signedUrl);
+      }));
+
+      setShoppingLists(shoppingRows.map((list) => ({
+        id: list.id,
+        tripId: list.trip_id,
+        title: list.title,
+        notes: list.notes || "",
+        position: list.position || 0,
+        canEdit: tripPermissions.get(list.trip_id) || false,
+        items: (list.shopping_items || []).map((item) => ({
+          id: item.id,
+          listId: item.list_id,
+          title: item.title,
+          description: item.description || "",
+          category: item.category,
+          status: item.status,
+          priority: item.priority,
+          quantity: Number(item.quantity),
+          brand: item.brand || "",
+          model: item.model || "",
+          size: item.size || "",
+          color: item.color || "",
+          sku: item.sku || "",
+          recipient: item.recipient || "",
+          targetPriceCents: item.target_price_cents,
+          actualPriceCents: item.actual_price_cents,
+          currency: item.currency,
+          practicalNotes: item.practical_notes || "",
+          purchasedAt: item.purchased_at,
+          position: item.position || 0,
+          updatedAt: item.updated_at,
+          sources: (item.shopping_item_sources || []).map((source) => ({
+            id: source.id,
+            itemId: source.item_id,
+            sourceType: source.source_type,
+            isPreferred: source.is_preferred,
+            storeName: source.store_name || "",
+            productUrl: source.product_url || "",
+            cityName: source.city_name || "",
+            address: source.address || "",
+            mapUrl: source.map_url || "",
+            openingHours: source.opening_hours || "",
+            observedPriceCents: source.observed_price_cents,
+            currency: source.currency,
+            availability: source.availability || "",
+            visitOn: source.visit_on || "",
+            deliveryDestination: source.delivery_destination || "",
+            acceptsPackagesConfirmed: source.accepts_packages_confirmed,
+            acceptanceFrom: source.acceptance_from || "",
+            deliverBy: source.deliver_by || "",
+            estimatedDeliveryDays: source.estimated_delivery_days,
+            bufferDays: source.buffer_days,
+            purchaseBy: source.purchase_by || "",
+            reminderOn: source.reminder_on || "",
+            trackingCode: source.tracking_code || "",
+            trackingUrl: source.tracking_url || "",
+            notes: source.notes || "",
+          })),
+          images: (item.shopping_item_images || []).map((image) => ({
+            id: image.id,
+            itemId: image.item_id,
+            storagePath: image.storage_path,
+            fileName: image.file_name,
+            contentType: image.content_type,
+            sizeBytes: image.size_bytes,
+            width: image.width,
+            height: image.height,
+            isPrimary: image.is_primary,
+            position: image.position,
+            signedUrl: signedImageUrls.get(image.id),
+          })),
+        })),
+      })));
+    }
+
     const [{ data: invitationData, error: invitationError }, { data: authData }] = await Promise.all([
       supabase
         .from("trip_invitations")
@@ -2645,11 +2900,6 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setIsRecoveringPassword(new URLSearchParams(window.location.search).get("recovery") === "1");
-      setSession(data.session);
-      if (data.session) void loadTrips(data.session.user.id);
-    });
     const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event === "PASSWORD_RECOVERY") setIsRecoveringPassword(true);
       setSession(nextSession);
@@ -2658,9 +2908,25 @@ export default function Home() {
         setTrips([]);
         setReservationItems([]);
         setItineraryStops([]);
+        setShoppingLists([]);
         setInvitations([]);
       }
     });
+
+    void (async () => {
+      setIsRecoveringPassword(new URLSearchParams(window.location.search).get("recovery") === "1");
+
+      try {
+        const callbackSession = await consumeOAuthSessionFromUrl();
+        const nextSession = callbackSession ?? (await supabase.auth.getSession()).data.session;
+        setSession(nextSession);
+        if (nextSession) void loadTrips(nextSession.user.id);
+      } catch (error) {
+        console.error("Não foi possível concluir a autenticação OAuth local.", error);
+        setSession(null);
+      }
+    })();
+
     return () => data.subscription.unsubscribe();
   }, [loadTrips]);
 
@@ -2798,6 +3064,183 @@ export default function Home() {
     await loadTrips(session.user.id);
     setNotice(`"${item.title}" removido do roteiro.`);
     if (stop) setSelectedTripId(stop.tripId);
+  }
+
+  function shoppingSourcePayload(source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">) {
+    return {
+      source_type: source.sourceType,
+      is_preferred: source.isPreferred,
+      store_name: source.storeName || null,
+      product_url: source.productUrl || null,
+      city_name: source.cityName || null,
+      address: source.address || null,
+      map_url: source.mapUrl || null,
+      opening_hours: source.openingHours || null,
+      observed_price_cents: source.observedPriceCents,
+      currency: source.currency,
+      availability: source.availability || null,
+      visit_on: source.visitOn || null,
+      delivery_destination: source.deliveryDestination || null,
+      accepts_packages_confirmed: source.acceptsPackagesConfirmed,
+      acceptance_from: source.acceptanceFrom || null,
+      deliver_by: source.deliverBy || null,
+      estimated_delivery_days: source.estimatedDeliveryDays,
+      buffer_days: source.bufferDays,
+      reminder_on: source.reminderOn || null,
+      tracking_code: source.trackingCode || null,
+      tracking_url: source.trackingUrl || null,
+      notes: source.notes || null,
+    };
+  }
+
+  async function saveShoppingList(tripId: string, title: string, notes: string) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    if (title.length < 2) throw new Error("Informe um nome com pelo menos 2 caracteres.");
+    const { error } = await supabase.from("shopping_lists").insert({
+      trip_id: tripId,
+      created_by: session.user.id,
+      title,
+      notes: notes || null,
+    });
+    if (error) throw error;
+    await loadTrips(session.user.id);
+    setSelectedTripId(tripId);
+    setActive("shopping");
+    setNotice(`Lista "${title}" criada.`);
+  }
+
+  async function saveShoppingSource(
+    item: ShoppingItem,
+    source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">,
+  ) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    if (source.isPreferred) {
+      const reset = await supabase.from("shopping_item_sources").update({ is_preferred: false }).eq("item_id", item.id);
+      if (reset.error) throw reset.error;
+    }
+    const { error } = await supabase.from("shopping_item_sources").insert({
+      item_id: item.id,
+      ...shoppingSourcePayload(source),
+    });
+    if (error) throw error;
+    await loadTrips(session.user.id);
+    setNotice("Nova opção de compra adicionada.");
+  }
+
+  async function saveShoppingItem(draft: ShoppingItemDraft, editingItem?: ShoppingItem) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const list = shoppingLists.find((candidate) => candidate.id === draft.listId);
+    if (!list) throw new Error("A lista escolhida não foi encontrada.");
+    const purchasedAt = draft.status === "purchased"
+      ? editingItem?.purchasedAt || new Date().toISOString()
+      : null;
+    const itemPayload = {
+      list_id: draft.listId,
+      title: draft.title,
+      description: draft.description || null,
+      category: draft.category,
+      status: draft.status,
+      priority: draft.priority,
+      quantity: draft.quantity,
+      brand: draft.brand || null,
+      model: draft.model || null,
+      size: draft.size || null,
+      color: draft.color || null,
+      sku: draft.sku || null,
+      recipient: draft.recipient || null,
+      target_price_cents: draft.targetPriceCents,
+      actual_price_cents: draft.actualPriceCents,
+      currency: draft.currency,
+      practical_notes: draft.practicalNotes || null,
+      purchased_at: purchasedAt,
+    };
+
+    let itemId = editingItem?.id || "";
+    if (editingItem) {
+      const update = await supabase
+        .from("shopping_items")
+        .update(itemPayload)
+        .eq("id", editingItem.id)
+        .eq("updated_at", editingItem.updatedAt)
+        .select("id")
+        .single();
+      if (update.error) throw update.error;
+    } else {
+      const creation = await supabase
+        .from("shopping_items")
+        .insert({ ...itemPayload, created_by: session.user.id })
+        .select("id")
+        .single();
+      if (creation.error) throw creation.error;
+      itemId = creation.data.id;
+    }
+
+    const existingSource = editingItem?.sources[0];
+    if (draft.source.isPreferred) {
+      const reset = await supabase.from("shopping_item_sources").update({ is_preferred: false }).eq("item_id", itemId);
+      if (reset.error) throw reset.error;
+    }
+    const sourcePayload = { item_id: itemId, ...shoppingSourcePayload(draft.source) };
+    const sourceResult = existingSource
+      ? await supabase.from("shopping_item_sources").update(sourcePayload).eq("id", existingSource.id)
+      : await supabase.from("shopping_item_sources").insert(sourcePayload);
+    if (sourceResult.error) throw sourceResult.error;
+
+    const existingImageCount = editingItem?.images.length || 0;
+    if (existingImageCount + draft.imageFiles.length > 5) {
+      throw new Error(`Este item já tem ${existingImageCount} imagem(ns). O limite total é 5.`);
+    }
+    const uploadedPaths: string[] = [];
+    try {
+      for (let index = 0; index < draft.imageFiles.length; index += 1) {
+        const processed = await compressShoppingImage(draft.imageFiles[index], draft.legibilityMode);
+        const path = `${list.tripId}/${itemId}/${session.user.id}/${crypto.randomUUID()}.webp`;
+        const upload = await supabase.storage.from("shopping-images").upload(path, processed.file, {
+          contentType: "image/webp",
+          upsert: false,
+        });
+        if (upload.error) throw upload.error;
+        uploadedPaths.push(path);
+        const imageInsert = await supabase.from("shopping_item_images").insert({
+          item_id: itemId,
+          storage_path: path,
+          file_name: processed.file.name,
+          content_type: processed.file.type,
+          size_bytes: processed.file.size,
+          width: processed.width,
+          height: processed.height,
+          is_primary: existingImageCount === 0 && index === 0,
+          position: existingImageCount + index,
+        });
+        if (imageInsert.error) throw imageInsert.error;
+      }
+    } catch (error) {
+      if (uploadedPaths.length) await supabase.storage.from("shopping-images").remove(uploadedPaths);
+      throw error;
+    }
+
+    await loadTrips(session.user.id);
+    setSelectedTripId(list.tripId);
+    setActive("shopping");
+    setNotice(editingItem ? "Item de compra atualizado." : "Item adicionado à lista.");
+  }
+
+  async function markShoppingItemPurchased(item: ShoppingItem) {
+    if (!session) {
+      setNotice("Sua sessão expirou. Entre novamente.");
+      return;
+    }
+    const { error } = await supabase
+      .from("shopping_items")
+      .update({ status: "purchased", purchased_at: new Date().toISOString() })
+      .eq("id", item.id)
+      .eq("updated_at", item.updatedAt);
+    if (error) {
+      setNotice(error.message);
+      return;
+    }
+    await loadTrips(session.user.id);
+    setNotice("Compra marcada como concluída. Se quiser, registre o valor em Reservas e custos.");
   }
 
   async function saveBooking(booking: BookingDraft, bookingId?: string) {
@@ -2982,10 +3425,10 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (modal || itineraryDialog) return;
+    if (modal || itineraryDialog || shoppingDialog) return;
     document.body.style.overflow = "";
     document.documentElement.style.overflow = "";
-  }, [itineraryDialog, modal]);
+  }, [itineraryDialog, modal, shoppingDialog]);
 
   function viewTrip(tripId: string) {
     setSelectedTripId(tripId);
@@ -3018,6 +3461,13 @@ export default function Home() {
             const trip = trips.find((candidate) => candidate.id === selectedTripId) || trips[0];
             if (!trip?.canEdit) return undefined;
             return () => setItineraryDialog({ kind: "stop", trip });
+          })()}
+          openShopping={(() => {
+            if (active !== "shopping") return undefined;
+            const trip = trips.find((candidate) => candidate.id === selectedTripId) || trips[0];
+            const list = shoppingLists.find((candidate) => candidate.tripId === trip?.id);
+            if (!trip?.canEdit || !list) return undefined;
+            return () => setShoppingDialog({ kind: "item", trip, list });
           })()}
           user={session.user}
           overviewTrip={active === "dashboard" ? (trips.find((trip) => trip.id === selectedTripId) || trips[0] || null) : null}
@@ -3068,6 +3518,17 @@ export default function Home() {
             openDialog={setItineraryDialog}
           />
         )}
+        {active === "shopping" && (
+          <ShoppingView
+            trips={trips}
+            lists={shoppingLists}
+            selectedTripId={selectedTripId}
+            setSelectedTripId={setSelectedTripId}
+            openDialog={setShoppingDialog}
+            markPurchased={(item) => void markShoppingItemPurchased(item)}
+            registerCost={(tripId) => openModal("booking", tripId)}
+          />
+        )}
         {active === "invites" && <InvitesView openModal={openModal} invitations={invitations} respond={respondToInvitation} />}
       </main>
       <nav className="mobile-nav" aria-label="Navegação móvel">
@@ -3112,6 +3573,24 @@ export default function Home() {
           deleteItem={deleteItineraryItem}
         />
       )}
+      {shoppingDialog && (
+        <ShoppingDialog
+          key={`${shoppingDialog.kind}:${
+            shoppingDialog.kind === "list"
+              ? shoppingDialog.trip.id
+              : shoppingDialog.kind === "source"
+                ? shoppingDialog.item.id
+                : shoppingDialog.item?.id || shoppingDialog.list.id
+          }`}
+          dialog={shoppingDialog}
+          trips={trips}
+          lists={shoppingLists}
+          close={() => setShoppingDialog(null)}
+          saveList={saveShoppingList}
+          saveItem={saveShoppingItem}
+          saveSource={saveShoppingSource}
+        />
+      )}
       {attachmentPreview && (
         <AttachmentPreviewDialog
           attachment={attachmentPreview.attachment}
@@ -3143,6 +3622,7 @@ export default function Home() {
               setTrips((prev) => prev.filter((t) => t.id !== deletedId));
               setReservationItems((prev) => prev.filter((r) => r.tripId !== deletedId));
               setItineraryStops((prev) => prev.filter((stop) => stop.tripId !== deletedId));
+              setShoppingLists((prev) => prev.filter((list) => list.tripId !== deletedId));
               if (selectedTripId === deletedId) {
                 setSelectedTripId("");
               }

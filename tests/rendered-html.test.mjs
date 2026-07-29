@@ -36,6 +36,30 @@ test("server-renders the Partiu application shell", async () => {
   assert.doesNotMatch(html, /sb_publishable_|service_role|access_token/i);
 });
 
+test("uses the same self-hosted Geist files in development and production", async () => {
+  const fontFiles = [
+    "geist-ff2310f5.woff2",
+    "geist-875ccdd4.woff2",
+    "geist-52306abf.woff2",
+    "geist-001175b1.woff2",
+    "geist-98bbbccb.woff2",
+  ];
+  const [layout, css, ...fonts] = await Promise.all([
+    readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    ...fontFiles.map((file) =>
+      readFile(new URL(`../public/fonts/geist/${file}`, import.meta.url)),
+    ),
+  ]);
+
+  assert.doesNotMatch(layout, /next\/font\/google/);
+  assert.match(css, /--font-geist-sans:\s*"Geist",\s*sans-serif/);
+  fontFiles.forEach((file, index) => {
+    assert.match(css, new RegExp(`/fonts/geist/${file.replace(".", "\\.")}`));
+    assert.ok(fonts[index].byteLength > 0);
+  });
+});
+
 test("keeps auth, storage and database security wired", async () => {
   const [
     page,
