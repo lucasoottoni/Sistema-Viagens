@@ -466,53 +466,56 @@ input:-webkit-autofill:active {
 }
 .soft-pill, .mini-tag {
   border-radius: 999px;
-  font-size: 8px;
+  font-size: 9.5px;
   font-weight: 750;
-  letter-spacing: 1.3px;
-  padding: 7px 10px;
+  letter-spacing: 0.04em;
+  padding: 6px 11px;
+  text-transform: uppercase;
 }
-.soft-pill { background: rgba(255, 255, 255, 0.12); color: #dbe7e2; }
+.soft-pill { background: rgba(255, 255, 255, 0.14); color: #e2eeea; }
 .trip-location {
-  color: #e3a676;
-  font-size: 9px;
+  color: #ff9a82;
+  font-size: 10.5px;
   font-weight: 750;
-  letter-spacing: 1.4px;
-  margin: 27px 0 7px;
+  letter-spacing: 0.04em;
+  margin: 24px 0 7px;
+  text-transform: uppercase;
 }
 .trip-content h2 {
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 33px;
+  font-size: clamp(26px, 2.5vw, 34px);
   font-weight: 500;
-  letter-spacing: -1.5px;
-  line-height: 1.03;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   margin: 0;
 }
 .trip-meta-row { display: flex; gap: 28px; margin-top: 25px; }
 .trip-meta-row > div { align-items: center; display: flex; gap: 8px; }
 .trip-meta-row small, .trip-meta-row strong { display: block; }
-.trip-meta-row small { color: rgba(255, 255, 255, 0.52); font-size: 8px; margin-bottom: 3px; }
-.trip-meta-row strong { font-size: 9px; white-space: nowrap; }
+.trip-meta-row small { color: rgba(255, 255, 255, 0.65); font-size: 9.5px; font-weight: 600; margin-bottom: 2px; text-transform: uppercase; letter-spacing: 0.02em; }
+.trip-meta-row strong { font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .trip-meta-row .avatar-stack { margin-right: 2px; }
 .trip-meta-row .avatar { border-color: var(--forest); height: 25px; width: 25px; }
 .meta-icon { color: var(--sage); font-size: 19px; }
 .trip-card-footer {
   align-items: center;
-  background: rgba(0, 0, 0, 0.1);
+  background: rgba(0, 0, 0, 0.12);
   display: flex;
   justify-content: space-between;
   margin: auto -31px 0;
   min-height: 49px;
   padding: 0 31px;
 }
-.trip-card-footer > span { color: rgba(255, 255, 255, 0.62); font-size: 9px; }
-.trip-card-footer > span strong { color: white; font-size: 15px; margin-right: 4px; }
+.trip-card-footer > span { color: rgba(255, 255, 255, 0.72); font-size: 11px; font-variant-numeric: tabular-nums; }
+.trip-card-footer > span strong { color: white; font-size: 16px; font-weight: 700; margin-right: 4px; }
 .trip-card-footer button {
   background: transparent;
   border: 0;
   color: white;
   cursor: pointer;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 650;
+  letter-spacing: -0.01em;
 }
 .trip-card-footer button span { color: var(--coral); font-size: 14px; margin-left: 5px; }
 
@@ -1093,9 +1096,11 @@ input:-webkit-autofill:active {
   background: rgba(24, 63, 54, 0.08);
   border-radius: 6px;
   color: var(--forest);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  padding: 3px 7px;
+  text-transform: uppercase;
 }
 .switcher-trip-card.active .switcher-dest-tag {
   background: rgba(255, 255, 255, 0.2);
@@ -1103,9 +1108,10 @@ input:-webkit-autofill:active {
 }
 .switcher-status-pill {
   border-radius: 10px;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
   text-transform: uppercase;
 }
 .switcher-status-pill.planning {
@@ -1122,9 +1128,11 @@ input:-webkit-autofill:active {
 }
 .switcher-card-name {
   color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
   font-size: 14px;
-  font-weight: 700;
-  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
 }
 .switcher-trip-card.active .switcher-card-name {
   color: #ffffff;
@@ -1138,11 +1146,13 @@ input:-webkit-autofill:active {
   width: 100%;
 }
 .switcher-card-dates {
-  color: #6d7873;
-  font-size: 11px;
+  color: #5f6b66;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 .switcher-trip-card.active .switcher-card-dates {
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 255, 255, 0.85);
 }
 .switcher-active-check {
   background: #a3e635;
@@ -1364,17 +1374,18 @@ input:-webkit-autofill:active {
 .trip-list-top, .trip-list-footer, .trip-list-details { align-items: center; display: flex; justify-content: space-between; }
 .trip-list-content > p {
   color: var(--coral);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  margin: 17px 0 5px;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  margin: 16px 0 6px;
   text-transform: uppercase;
 }
 .trip-list-content h2 {
-  font-family: Georgia, serif;
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: -0.7px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
   margin: 0;
 }
 .trip-title-text {
@@ -1383,17 +1394,20 @@ input:-webkit-autofill:active {
 .trip-list-card:hover .trip-title-text { color: var(--forest-light); text-decoration: underline; text-underline-offset: 4px; }
 .trip-list-details {
   border-bottom: 1px solid #eee9e2;
-  color: #707b77;
-  font-size: 9px;
+  color: #5f6b66;
+  font-size: 11.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
   margin-top: 19px;
   padding-bottom: 16px;
 }
 .trip-list-details span:last-child { color: var(--ink); font-weight: 700; }
 .trip-list-footer { padding-top: 14px; }
-.trip-view-cta { color: var(--forest); font-size: 9px; font-weight: 700; transition: color 0.15s ease; }
+.trip-view-cta { color: var(--forest); font-size: 11px; font-weight: 700; transition: color 0.15s ease; }
 .trip-list-card:hover .trip-view-cta { color: var(--forest-light); }
 .trip-view-cta span { color: var(--coral); font-size: 13px; margin-left: 4px; }
-.solo-label { color: #89918e; font-size: 8px; }
+.solo-label { color: #707b77; font-size: 10.5px; font-weight: 550; }
 .new-trip-card {
   align-items: center;
   background: rgba(255, 253, 249, 0.35);
@@ -2531,24 +2545,76 @@ input:-webkit-autofill:active {
 
 .radio-card {
   align-items: center;
-  background: #fff;
-  border: 1.5px solid #ddd5c9;
+  background: #ffffff;
+  border: 1.5px solid #ded8ce;
   border-radius: 14px;
   cursor: pointer;
   display: flex;
-  gap: 12px;
+  gap: 14px;
   margin-top: 10px;
-  padding: 14px;
+  padding: 14px 16px;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.radio-card:hover {
+  background: #fbf9f5;
+  border-color: #c4bbb0;
 }
 .radio-card:has(input:checked) {
-  background: #eef5f1;
-  border-color: #9db7ac;
-  box-shadow: 0 0 0 3px rgba(24, 63, 54, 0.08);
+  background: #f0f7f3;
+  border-color: var(--forest-light);
+  box-shadow: 0 2px 8px rgba(24, 63, 54, 0.08);
 }
-.radio-card input { accent-color: var(--forest); height: 16px; margin: 0; min-height: 0; width: 16px; }
+.radio-card input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  align-items: center;
+  background: #ffffff;
+  border: 2px solid #bcb2a4;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  flex-shrink: 0;
+  height: 20px;
+  justify-content: center;
+  margin: 0;
+  min-height: 20px;
+  min-width: 20px;
+  position: relative;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  width: 20px;
+}
+.radio-card input[type="radio"]::before {
+  background: var(--forest);
+  border-radius: 50%;
+  content: "";
+  height: 9px;
+  transform: scale(0);
+  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+  width: 9px;
+}
+.radio-card input[type="radio"]:checked {
+  background: #ffffff;
+  border-color: var(--forest);
+  box-shadow: 0 0 0 3px rgba(24, 63, 54, 0.12);
+}
+.radio-card input[type="radio"]:checked::before {
+  transform: scale(1);
+}
 .radio-card strong, .radio-card small { display: block; }
-.radio-card strong { font-size: 14px; }
-.radio-card small { color: #6d7873; font-size: 12px; font-weight: 400; margin-top: 3px; }
+.radio-card strong {
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.radio-card small {
+  color: #5f6b66;
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.35;
+  margin-top: 2px;
+}
 .form-note {
   background: #f3efe8;
   border-radius: 12px;
