@@ -109,7 +109,7 @@ export function validateBookingInput(input: BookingValidationInput) {
   return validateAttachmentInput(input.attachment);
 }
 
-export function explainAppError(cause: unknown, fallback: string) {
+export function explainAppError(cause: unknown, fallback = "Não foi possível concluir a ação.") {
   const error = cause && typeof cause === "object" ? cause as Record<string, unknown> : null;
   const message = cause instanceof Error
     ? cause.message
@@ -120,6 +120,35 @@ export function explainAppError(cause: unknown, fallback: string) {
   const details = typeof error?.details === "string" ? error.details : "";
   const diagnostic = `${message} ${details}`.toLowerCase();
 
+  if (
+    diagnostic.includes("itinerary_stops")
+    && (
+      code === "42P01"
+      || code === "PGRST205"
+      || diagnostic.includes("schema cache")
+      || diagnostic.includes("could not find the table")
+    )
+  ) {
+    return "O banco de dados do roteiro ainda não foi configurado. Aplique a migration 202607280001_itinerary.sql no Supabase.";
+  }
+  if (
+    diagnostic.includes("itinerary_stops_valid_period")
+    || diagnostic.includes("etapa deve estar dentro do período")
+  ) {
+    return "O período da cidade deve estar dentro das datas da viagem.";
+  }
+  if (
+    diagnostic.includes("itinerary_items_time_requires_date")
+    || diagnostic.includes("data do item deve estar dentro")
+  ) {
+    return "A data e o horário precisam estar dentro do período desta cidade.";
+  }
+  if (diagnostic.includes("itinerary_stops_one_source_booking")) {
+    return "Essa hospedagem já foi importada para o roteiro.";
+  }
+  if (code === "PGRST116") {
+    return "Este registro foi alterado em outra sessão. Atualize a página antes de tentar novamente.";
+  }
   if (diagnostic.includes("trips_valid_period")) {
     return "A data de chegada deve ser igual ou posterior à data de saída.";
   }
@@ -129,9 +158,10 @@ export function explainAppError(cause: unknown, fallback: string) {
   if (diagnostic.includes("bookings_valid_payment")) {
     return "Revise os valores e a forma de pagamento da reserva.";
   }
-  if (diagnostic.includes("trip_invitations_one_pending_per_email") || code === "23505") {
+  if (diagnostic.includes("trip_invitations_one_pending_per_email")) {
     return "Já existe um convite pendente para este usuário nesta viagem.";
   }
+  if (code === "23505") return "Este registro já existe.";
   if (code === "42501" || diagnostic.includes("row-level security")) {
     return "Você não tem permissão para realizar esta ação.";
   }

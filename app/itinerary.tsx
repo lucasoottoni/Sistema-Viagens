@@ -1,0 +1,759 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { DateField } from "@/lib/date-field";
+import { SelectField } from "@/lib/select-field";
+import { daysBetween, formatLongDate, formatShortDate } from "@/lib/dates";
+import { explainAppError } from "@/lib/validation";
+import {
+  compareItineraryItems,
+  compareItineraryStops,
+  inferItineraryCityName,
+  itineraryCategoryMeta,
+  itineraryStatusMeta,
+  type ItineraryItem,
+  type ItineraryItemCategory,
+  type ItineraryItemDraft,
+  type ItineraryItemStatus,
+  type ItineraryLodging,
+  type ItineraryStop,
+  type ItineraryStopDraft,
+  type ItineraryTrip,
+  validateItineraryItem,
+  validateItineraryStop,
+} from "@/lib/itinerary";
+
+export type ItineraryDialogState =
+  | { kind: "stop"; trip: ItineraryTrip; stop?: ItineraryStop }
+  | { kind: "item"; trip: ItineraryTrip; stop: ItineraryStop; item?: ItineraryItem }
+  | { kind: "import"; trip: ItineraryTrip; lodgings: ItineraryLodging[] };
+
+type ImportRow = {
+  sourceBookingId: string;
+  cityName: string;
+  startsOn: string;
+  endsOn: string;
+  selected: boolean;
+};
+
+const categoryOptions = Object.entries(itineraryCategoryMeta).map(([value, meta]) => ({
+  value,
+  label: meta.label,
+}));
+
+const statusOptions = Object.entries(itineraryStatusMeta).map(([value, meta]) => ({
+  value,
+  label: meta.label,
+}));
+
+function stopDurationLabel(stop: Pick<ItineraryStop, "startsOn" | "endsOn">) {
+  const nights = daysBetween(stop.startsOn, stop.endsOn);
+  if (nights <= 0) return "1 dia";
+  return nights === 1 ? "1 noite" : `${nights} noites`;
+}
+
+function stopLocationLabel(stop: ItineraryStop) {
+  return [stop.region, stop.country].filter(Boolean).join(", ");
+}
+
+function itemDayLabel(dateOnly: string) {
+  if (!dateOnly) return "Ideias sem data";
+  const weekday = new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${dateOnly}T12:00:00Z`));
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${formatLongDate(dateOnly)}`;
+}
+
+function ItineraryItemCard({
+  item,
+  canEdit,
+  onEdit,
+}: {
+  item: ItineraryItem;
+  canEdit: boolean;
+  onEdit: () => void;
+}) {
+  const category = itineraryCategoryMeta[item.category];
+  const status = itineraryStatusMeta[item.status];
+  const hasLocation = Boolean(item.locationName || item.address);
+
+  return (
+    <article className="itinerary-item-card">
+      <span className={`itinerary-item-icon ${category.tone}`} aria-hidden="true">{category.icon}</span>
+      <div className="itinerary-item-content">
+        <div className="itinerary-item-topline">
+          <span className={`itinerary-category-label ${category.tone}`}>{category.label}</span>
+          <span className={`itinerary-status ${status.tone}`}>{status.label}</span>
+        </div>
+        <div className="itinerary-item-heading">
+          <h4>{item.title}</h4>
+          {item.plannedTime && <time>{item.plannedTime.slice(0, 5)}</time>}
+        </div>
+        {hasLocation && (
+          <p className="itinerary-location">
+            <span aria-hidden="true">⌖</span>
+            {[item.locationName, item.address].filter(Boolean).join(" · ")}
+          </p>
+        )}
+        {item.details && <p className="itinerary-item-details">{item.details}</p>}
+        {(item.mapUrl || item.externalUrl || canEdit) && (
+          <div className="itinerary-item-actions">
+            {item.mapUrl && <a href={item.mapUrl} target="_blank" rel="noopener noreferrer">Ver no mapa ↗</a>}
+            {item.externalUrl && <a href={item.externalUrl} target="_blank" rel="noopener noreferrer">Abrir link ↗</a>}
+            {canEdit && <button type="button" onClick={onEdit}>Editar</button>}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function ItineraryView({
+  trips,
+  stops,
+  lodgings,
+  selectedTripId,
+  setSelectedTripId,
+  openDialog,
+}: {
+  trips: ItineraryTrip[];
+  stops: ItineraryStop[];
+  lodgings: ItineraryLodging[];
+  selectedTripId: string;
+  setSelectedTripId: (tripId: string) => void;
+  openDialog: (dialog: ItineraryDialogState) => void;
+}) {
+  useEffect(() => {
+    if (!trips.length) return;
+    if (!selectedTripId || !trips.some((trip) => trip.id === selectedTripId)) {
+      setSelectedTripId(trips[0].id);
+    }
+  }, [selectedTripId, setSelectedTripId, trips]);
+
+  const activeTrip = trips.find((trip) => trip.id === selectedTripId) || trips[0] || null;
+  const tripStops = useMemo(
+    () => activeTrip
+      ? stops.filter((stop) => stop.tripId === activeTrip.id).sort(compareItineraryStops)
+      : [],
+    [activeTrip, stops],
+  );
+  const importedBookingIds = useMemo(
+    () => new Set(tripStops.map((stop) => stop.sourceBookingId).filter(Boolean)),
+    [tripStops],
+  );
+  const lodgingSuggestions = useMemo(
+    () => activeTrip
+      ? lodgings
+        .filter((lodging) => lodging.tripId === activeTrip.id && !importedBookingIds.has(lodging.id))
+        .sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.title.localeCompare(b.title, "pt-BR"))
+      : [],
+    [activeTrip, importedBookingIds, lodgings],
+  );
+  const totalItems = tripStops.reduce((sum, stop) => sum + stop.items.length, 0);
+  const scheduledItems = tripStops.reduce(
+    (sum, stop) => sum + stop.items.filter((item) => Boolean(item.plannedOn)).length,
+    0,
+  );
+
+  if (!trips.length) {
+    return (
+      <section className="empty-dashboard itinerary-empty-trips">
+        <div className="empty-route" aria-hidden="true"><span /><i /><b /></div>
+        <p className="eyebrow">PRIMEIRO O DESTINO</p>
+        <h2>Crie uma viagem<br />para montar seu roteiro.</h2>
+        <p>As cidades, datas e lugares ficarão organizados dentro de cada viagem.</p>
+      </section>
+    );
+  }
+
+  if (!activeTrip) return null;
+
+  return (
+    <section className="content-view itinerary-view">
+      <div className="trip-selector-pills-bar" role="tablist" aria-label="Viagem do roteiro">
+        {trips.map((trip) => {
+          const isSelected = activeTrip.id === trip.id;
+          const stopCount = stops.filter((stop) => stop.tripId === trip.id).length;
+          return (
+            <button
+              key={trip.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              className={`trip-chip ${isSelected ? "active" : ""}`}
+              onClick={() => setSelectedTripId(trip.id)}
+            >
+              <div className="trip-chip-content">
+                <span className="trip-chip-title">{trip.title}</span>
+                <small className="trip-chip-meta">{trip.destination} · {trip.dates}</small>
+              </div>
+              <span className="trip-chip-badge">{stopCount}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <article className="itinerary-hero">
+        <div className="itinerary-hero-copy">
+          <p className="eyebrow">ROTA EM CONSTRUÇÃO</p>
+          <h2>{activeTrip.title}</h2>
+          <p>{activeTrip.destination}</p>
+          <div className="itinerary-hero-meta">
+            <span><strong>{tripStops.length}</strong> {tripStops.length === 1 ? "cidade" : "cidades"}</span>
+            <span><strong>{totalItems}</strong> {totalItems === 1 ? "lugar salvo" : "lugares salvos"}</span>
+            <span><strong>{scheduledItems}</strong> com data definida</span>
+          </div>
+        </div>
+        <div className="itinerary-hero-period">
+          <span>PERÍODO DA VIAGEM</span>
+          <strong>{formatShortDate(activeTrip.startsOn)} → {formatShortDate(activeTrip.endsOn)}</strong>
+          <small>As etapas ficam sempre dentro destas datas.</small>
+        </div>
+        <div className="itinerary-hero-actions">
+          {lodgingSuggestions.length > 0 && activeTrip.canEdit && (
+            <button
+              type="button"
+              className="secondary-button itinerary-import-button"
+              onClick={() => openDialog({ kind: "import", trip: activeTrip, lodgings: lodgingSuggestions })}
+            >
+              <span aria-hidden="true">⌂</span>
+              Importar {lodgingSuggestions.length} {lodgingSuggestions.length === 1 ? "hospedagem" : "hospedagens"}
+            </button>
+          )}
+          {activeTrip.canEdit && (
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => openDialog({ kind: "stop", trip: activeTrip })}
+            >
+              <span>＋</span> Adicionar cidade
+            </button>
+          )}
+        </div>
+      </article>
+
+      {lodgingSuggestions.length > 0 && activeTrip.canEdit && (
+        <div className="itinerary-smart-banner">
+          <span className="itinerary-smart-icon" aria-hidden="true">✦</span>
+          <div>
+            <strong>Encontramos cidades nas suas hospedagens</strong>
+            <p>Revise os nomes e aproveite automaticamente os períodos de check-in e check-out.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openDialog({ kind: "import", trip: activeTrip, lodgings: lodgingSuggestions })}
+          >
+            Revisar sugestões →
+          </button>
+        </div>
+      )}
+
+      {!tripStops.length ? (
+        <article className="itinerary-empty-state">
+          <div className="itinerary-empty-art" aria-hidden="true"><span /><i /><b /></div>
+          <p className="eyebrow">SUA PRIMEIRA PARADA</p>
+          <h3>Transforme reservas em uma viagem que dá gosto de lembrar.</h3>
+          <p>Adicione cidades manualmente ou comece pelas hospedagens já cadastradas.</p>
+          {activeTrip.canEdit && (
+            <div>
+              {lodgingSuggestions.length > 0 && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => openDialog({ kind: "import", trip: activeTrip, lodgings: lodgingSuggestions })}
+                >
+                  Usar hospedagens
+                </button>
+              )}
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => openDialog({ kind: "stop", trip: activeTrip })}
+              >
+                <span>＋</span> Adicionar cidade
+              </button>
+            </div>
+          )}
+        </article>
+      ) : (
+        <div className="itinerary-timeline">
+          {tripStops.map((stop, index) => {
+            const sortedItems = [...stop.items].sort(compareItineraryItems);
+            const grouped = sortedItems.reduce<Record<string, ItineraryItem[]>>((groups, item) => {
+              const key = item.plannedOn || "";
+              (groups[key] ||= []).push(item);
+              return groups;
+            }, {});
+            const location = stopLocationLabel(stop);
+            return (
+              <article className="itinerary-stop" key={stop.id}>
+                <div className="itinerary-rail" aria-hidden="true">
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                </div>
+                <div className="itinerary-stop-card">
+                  <header className="itinerary-stop-header">
+                    <div>
+                      <div className="itinerary-stop-kicker">
+                        <span>{formatShortDate(stop.startsOn)} → {formatShortDate(stop.endsOn)}</span>
+                        <span>{stopDurationLabel(stop)}</span>
+                        {stop.sourceBookingId && <span className="imported-stop-badge">⌂ Hospedagem</span>}
+                      </div>
+                      <h3>{stop.cityName}</h3>
+                      {location && <p>{location}</p>}
+                    </div>
+                    <div className="itinerary-stop-actions">
+                      {stop.canEdit && (
+                        <>
+                          <button type="button" className="secondary-button" onClick={() => openDialog({ kind: "stop", trip: activeTrip, stop })}>
+                            Editar cidade
+                          </button>
+                          <button type="button" className="primary-button" onClick={() => openDialog({ kind: "item", trip: activeTrip, stop })}>
+                            <span>＋</span> Adicionar lugar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </header>
+                  {stop.notes && <p className="itinerary-stop-notes">{stop.notes}</p>}
+
+                  {!sortedItems.length ? (
+                    <button
+                      type="button"
+                      className="itinerary-add-first-item"
+                      disabled={!stop.canEdit}
+                      onClick={() => stop.canEdit && openDialog({ kind: "item", trip: activeTrip, stop })}
+                    >
+                      <span>＋</span>
+                      <strong>O que você quer fazer em {stop.cityName}?</strong>
+                      <small>Salve restaurantes, lojas, atrações e outras ideias.</small>
+                    </button>
+                  ) : (
+                    <div className="itinerary-days">
+                      {Object.entries(grouped).map(([dateOnly, items]) => (
+                        <section className="itinerary-day" key={dateOnly || "undated"}>
+                          <header>
+                            <span className="itinerary-day-dot" aria-hidden="true" />
+                            <h4>{itemDayLabel(dateOnly)}</h4>
+                            <span>{items.length} {items.length === 1 ? "parada" : "paradas"}</span>
+                          </header>
+                          <div className="itinerary-day-items">
+                            {items.map((item) => (
+                              <ItineraryItemCard
+                                key={item.id}
+                                item={item}
+                                canEdit={stop.canEdit}
+                                onEdit={() => openDialog({ kind: "item", trip: activeTrip, stop, item })}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ItineraryDialog({
+  dialog,
+  close,
+  saveStop,
+  saveItem,
+  importStops,
+  deleteStop,
+  deleteItem,
+}: {
+  dialog: ItineraryDialogState;
+  close: () => void;
+  saveStop: (draft: ItineraryStopDraft, stopId?: string, updatedAt?: string) => Promise<void>;
+  saveItem: (draft: ItineraryItemDraft, itemId?: string, updatedAt?: string) => Promise<void>;
+  importStops: (drafts: ItineraryStopDraft[]) => Promise<void>;
+  deleteStop: (stop: ItineraryStop) => Promise<void>;
+  deleteItem: (item: ItineraryItem) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [cityName, setCityName] = useState(dialog.kind === "stop" ? dialog.stop?.cityName || "" : "");
+  const [region, setRegion] = useState(dialog.kind === "stop" ? dialog.stop?.region || "" : "");
+  const [country, setCountry] = useState(dialog.kind === "stop" ? dialog.stop?.country || "" : "");
+  const [startsOn, setStartsOn] = useState(
+    dialog.kind === "stop" ? dialog.stop?.startsOn || dialog.trip.startsOn : "",
+  );
+  const [endsOn, setEndsOn] = useState(
+    dialog.kind === "stop" ? dialog.stop?.endsOn || dialog.trip.endsOn : "",
+  );
+  const [notes, setNotes] = useState(dialog.kind === "stop" ? dialog.stop?.notes || "" : "");
+
+  const [category, setCategory] = useState<ItineraryItemCategory>(
+    dialog.kind === "item" ? dialog.item?.category || "attraction" : "attraction",
+  );
+  const [title, setTitle] = useState(dialog.kind === "item" ? dialog.item?.title || "" : "");
+  const [plannedOn, setPlannedOn] = useState(
+    dialog.kind === "item" ? dialog.item?.plannedOn || dialog.stop.startsOn : "",
+  );
+  const [plannedTime, setPlannedTime] = useState(
+    dialog.kind === "item" ? dialog.item?.plannedTime.slice(0, 5) || "" : "",
+  );
+  const [locationName, setLocationName] = useState(
+    dialog.kind === "item" ? dialog.item?.locationName || "" : "",
+  );
+  const [address, setAddress] = useState(dialog.kind === "item" ? dialog.item?.address || "" : "");
+  const [mapUrl, setMapUrl] = useState(dialog.kind === "item" ? dialog.item?.mapUrl || "" : "");
+  const [externalUrl, setExternalUrl] = useState(
+    dialog.kind === "item" ? dialog.item?.externalUrl || "" : "",
+  );
+  const [details, setDetails] = useState(dialog.kind === "item" ? dialog.item?.details || "" : "");
+  const [status, setStatus] = useState<ItineraryItemStatus>(
+    dialog.kind === "item" ? dialog.item?.status || "idea" : "idea",
+  );
+
+  const [importRows, setImportRows] = useState<ImportRow[]>(
+    dialog.kind === "import"
+      ? dialog.lodgings.map((lodging) => ({
+        sourceBookingId: lodging.id,
+        cityName: inferItineraryCityName(lodging.title),
+        startsOn: lodging.startsOn || dialog.trip.startsOn,
+        endsOn: lodging.endsOn || lodging.startsOn || dialog.trip.endsOn,
+        selected: true,
+      }))
+      : [],
+  );
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  async function submitStop(event: FormEvent) {
+    event.preventDefault();
+    if (dialog.kind !== "stop") return;
+    const draft: ItineraryStopDraft = {
+      tripId: dialog.trip.id,
+      cityName: cityName.trim(),
+      region: region.trim(),
+      country: country.trim(),
+      startsOn,
+      endsOn,
+      notes: notes.trim(),
+      sourceBookingId: dialog.stop?.sourceBookingId || null,
+      position: dialog.stop?.position || 0,
+    };
+    const validationError = validateItineraryStop(draft, dialog.trip);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await saveStop(draft, dialog.stop?.id, dialog.stop?.updatedAt);
+      close();
+    } catch (cause) {
+      setError(explainAppError(cause, "Não foi possível salvar a cidade."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitItem(event: FormEvent) {
+    event.preventDefault();
+    if (dialog.kind !== "item") return;
+    const draft: ItineraryItemDraft = {
+      stopId: dialog.stop.id,
+      category,
+      title: title.trim(),
+      plannedOn,
+      plannedTime,
+      locationName: locationName.trim(),
+      address: address.trim(),
+      mapUrl: mapUrl.trim(),
+      externalUrl: externalUrl.trim(),
+      details: details.trim(),
+      status,
+      position: dialog.item?.position || 0,
+    };
+    const validationError = validateItineraryItem(draft, dialog.stop);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await saveItem(draft, dialog.item?.id, dialog.item?.updatedAt);
+      close();
+    } catch (cause) {
+      setError(explainAppError(cause, "Não foi possível salvar o item."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitImport(event: FormEvent) {
+    event.preventDefault();
+    if (dialog.kind !== "import") return;
+    const selected = importRows.filter((row) => row.selected);
+    if (!selected.length) {
+      setError("Selecione ao menos uma hospedagem.");
+      return;
+    }
+    const drafts = selected.map<ItineraryStopDraft>((row, index) => ({
+      tripId: dialog.trip.id,
+      cityName: row.cityName.trim(),
+      region: "",
+      country: "",
+      startsOn: row.startsOn,
+      endsOn: row.endsOn,
+      notes: "",
+      sourceBookingId: row.sourceBookingId,
+      position: index,
+    }));
+    for (const draft of drafts) {
+      const validationError = validateItineraryStop(draft, dialog.trip);
+      if (validationError) {
+        setError(`${draft.cityName || "Hospedagem"}: ${validationError}`);
+        return;
+      }
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await importStops(drafts);
+      close();
+    } catch (cause) {
+      setError(explainAppError(cause, "Não foi possível importar as hospedagens."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function performDelete() {
+    setBusy(true);
+    setError("");
+    try {
+      if (dialog.kind === "stop" && dialog.stop) await deleteStop(dialog.stop);
+      if (dialog.kind === "item" && dialog.item) await deleteItem(dialog.item);
+      close();
+    } catch (cause) {
+      setError(explainAppError(cause, "Não foi possível excluir."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const isEditing = (dialog.kind === "stop" && Boolean(dialog.stop))
+    || (dialog.kind === "item" && Boolean(dialog.item));
+  const modalTitle = dialog.kind === "stop"
+    ? dialog.stop ? "Editar cidade" : "Adicionar cidade"
+    : dialog.kind === "item"
+      ? dialog.item ? "Editar lugar" : "Adicionar ao roteiro"
+      : "Importar hospedagens";
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section className="modal-card itinerary-modal" role="dialog" aria-modal="true" aria-labelledby="itinerary-modal-title">
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">{dialog.kind === "import" ? "ROTA INTELIGENTE" : "PLANEJE SEM PRESSA"}</p>
+            <h2 id="itinerary-modal-title">{modalTitle}</h2>
+          </div>
+          <button type="button" className="modal-close" onClick={close} aria-label="Fechar">×</button>
+        </div>
+        <div className="modal-body">
+          {dialog.kind === "stop" && (
+            <form className="app-form itinerary-form" onSubmit={submitStop} noValidate>
+              <section className="form-section">
+                <header className="form-section-header">
+                  <h3>Cidade ou etapa</h3>
+                  <p>O período precisa estar dentro de {formatShortDate(dialog.trip.startsOn)} e {formatShortDate(dialog.trip.endsOn)}</p>
+                </header>
+                <label className="field">
+                  <span className="field-label">Cidade</span>
+                  <input className="field-control" value={cityName} onChange={(event) => setCityName(event.target.value)} placeholder="Ex.: Austin" maxLength={120} autoFocus required />
+                </label>
+                <div className="form-grid">
+                  <label className="field">
+                    <span className="field-label">Estado ou região (opcional)</span>
+                    <input className="field-control" value={region} onChange={(event) => setRegion(event.target.value)} placeholder="Ex.: Texas" maxLength={120} />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">País (opcional)</span>
+                    <input className="field-control" value={country} onChange={(event) => setCountry(event.target.value)} placeholder="Ex.: Estados Unidos" maxLength={120} />
+                  </label>
+                </div>
+                <div className="form-grid">
+                  <div className="field">
+                    <span className="field-label">Chegada</span>
+                    <DateField value={startsOn} onChange={(next) => {
+                      setStartsOn(next);
+                      if (endsOn && endsOn < next) setEndsOn(next);
+                    }} min={dialog.trip.startsOn} max={dialog.trip.endsOn} required aria-label="Chegada à cidade" />
+                  </div>
+                  <div className="field">
+                    <span className="field-label">Saída</span>
+                    <DateField value={endsOn} onChange={setEndsOn} min={startsOn || dialog.trip.startsOn} max={dialog.trip.endsOn} required aria-label="Saída da cidade" />
+                  </div>
+                </div>
+                <label className="field">
+                  <span className="field-label">Observações (opcional)</span>
+                  <textarea className="field-control" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Bairro-base, deslocamento, contexto da etapa…" maxLength={2000} />
+                </label>
+              </section>
+              {error && <p className="form-error">{error}</p>}
+              <div className="modal-actions itinerary-modal-actions">
+                {dialog.stop && (
+                  <button type="button" className={confirmDelete ? "danger-button" : "danger-link-button"} disabled={busy} onClick={() => {
+                    if (confirmDelete) void performDelete();
+                    else setConfirmDelete(true);
+                  }}>
+                    {confirmDelete ? `Confirmar exclusão (${dialog.stop.items.length} itens)` : "Excluir cidade"}
+                  </button>
+                )}
+                <span className="modal-actions-spacer" />
+                <button type="button" className="secondary-button" onClick={close} disabled={busy}>Cancelar</button>
+                <button className="primary-button" disabled={busy}>{busy ? "Salvando…" : "Salvar cidade"}</button>
+              </div>
+            </form>
+          )}
+
+          {dialog.kind === "item" && (
+            <form className="app-form itinerary-form" onSubmit={submitItem} noValidate>
+              <section className="form-section">
+                <header className="form-section-header">
+                  <h3>O que fazer em {dialog.stop.cityName}</h3>
+                  <p>Organize a ideia agora e complete os detalhes quando quiser.</p>
+                </header>
+                <label className="field">
+                  <span className="field-label">Categoria</span>
+                  <SelectField value={category} onChange={(next) => setCategory(next as ItineraryItemCategory)} options={categoryOptions} aria-label="Categoria do item" />
+                </label>
+                <label className="field">
+                  <span className="field-label">Nome</span>
+                  <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={category === "restaurant" ? "Ex.: Franklin Barbecue" : category === "shop" ? "Ex.: The Domain" : "Ex.: Museu de Arte"} maxLength={160} autoFocus required />
+                </label>
+                <div className="form-grid">
+                  <div className="field">
+                    <span className="field-label">Data (opcional)</span>
+                    <DateField value={plannedOn} onChange={(next) => {
+                      setPlannedOn(next);
+                      if (!next) setPlannedTime("");
+                    }} min={dialog.stop.startsOn} max={dialog.stop.endsOn} allowClear aria-label="Data planejada" />
+                  </div>
+                  <label className="field">
+                    <span className="field-label">Horário (opcional)</span>
+                    <input className="field-control" type="time" value={plannedTime} onChange={(event) => setPlannedTime(event.target.value)} disabled={!plannedOn} />
+                  </label>
+                </div>
+                <label className="field">
+                  <span className="field-label">Status</span>
+                  <SelectField value={status} onChange={(next) => setStatus(next as ItineraryItemStatus)} options={statusOptions} aria-label="Status do item" />
+                </label>
+              </section>
+
+              <section className="form-section">
+                <header className="form-section-header">
+                  <h3>Localização e links</h3>
+                  <p>Facilite o caminho quando estiver viajando.</p>
+                </header>
+                <label className="field">
+                  <span className="field-label">Nome do local (opcional)</span>
+                  <input className="field-control" value={locationName} onChange={(event) => setLocationName(event.target.value)} placeholder="Ex.: South Congress" maxLength={160} />
+                </label>
+                <label className="field">
+                  <span className="field-label">Endereço (opcional)</span>
+                  <input className="field-control" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="Rua, número, bairro…" maxLength={500} />
+                </label>
+                <div className="form-grid">
+                  <label className="field">
+                    <span className="field-label">Link do mapa (opcional)</span>
+                    <input className="field-control" type="url" value={mapUrl} onChange={(event) => setMapUrl(event.target.value)} placeholder="https://maps.google.com/…" inputMode="url" />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Site, cardápio ou referência (opcional)</span>
+                    <input className="field-control" type="url" value={externalUrl} onChange={(event) => setExternalUrl(event.target.value)} placeholder="https://…" inputMode="url" />
+                  </label>
+                </div>
+                <label className="field">
+                  <span className="field-label">Detalhes (opcional)</span>
+                  <textarea className="field-control" rows={4} value={details} onChange={(event) => setDetails(event.target.value)} placeholder="O que pedir, horário de funcionamento, ingresso, lembretes…" maxLength={4000} />
+                </label>
+              </section>
+              {error && <p className="form-error">{error}</p>}
+              <div className="modal-actions itinerary-modal-actions">
+                {dialog.item && (
+                  <button type="button" className={confirmDelete ? "danger-button" : "danger-link-button"} disabled={busy} onClick={() => {
+                    if (confirmDelete) void performDelete();
+                    else setConfirmDelete(true);
+                  }}>
+                    {confirmDelete ? "Confirmar exclusão" : "Excluir item"}
+                  </button>
+                )}
+                <span className="modal-actions-spacer" />
+                <button type="button" className="secondary-button" onClick={close} disabled={busy}>Cancelar</button>
+                <button className="primary-button" disabled={busy}>{busy ? "Salvando…" : isEditing ? "Salvar alterações" : "Adicionar ao roteiro"}</button>
+              </div>
+            </form>
+          )}
+
+          {dialog.kind === "import" && (
+            <form className="app-form itinerary-import-form" onSubmit={submitImport}>
+              <div className="itinerary-import-intro">
+                <span aria-hidden="true">⌂</span>
+                <div>
+                  <strong>As datas já vêm das suas hospedagens.</strong>
+                  <p>Confirme ou corrija o nome da cidade antes de importar. A reserva original não será alterada.</p>
+                </div>
+              </div>
+              <div className="itinerary-import-list">
+                {importRows.map((row, index) => (
+                  <article className={`itinerary-import-row ${row.selected ? "selected" : ""}`} key={row.sourceBookingId}>
+                    <label className="itinerary-import-check">
+                      <input
+                        type="checkbox"
+                        checked={row.selected}
+                        onChange={(event) => setImportRows((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, selected: event.target.checked } : item))}
+                      />
+                      <span aria-hidden="true">✓</span>
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Cidade</span>
+                      <input
+                        className="field-control"
+                        value={row.cityName}
+                        disabled={!row.selected}
+                        onChange={(event) => setImportRows((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, cityName: event.target.value } : item))}
+                      />
+                    </label>
+                    <div className="itinerary-import-dates">
+                      <span>{formatShortDate(row.startsOn)}</span>
+                      <b>→</b>
+                      <span>{formatShortDate(row.endsOn)}</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              {error && <p className="form-error">{error}</p>}
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={close} disabled={busy}>Cancelar</button>
+                <button className="primary-button" disabled={busy}>
+                  {busy ? "Importando…" : `Importar ${importRows.filter((row) => row.selected).length} cidades`}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

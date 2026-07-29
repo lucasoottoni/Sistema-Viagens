@@ -18,6 +18,8 @@ milhas, comprovantes e colaboração entre viajantes.
 - pagamentos em reais ou milhas, incluindo custo do milheiro e taxas;
 - comprovantes opcionais em PDF, JPG ou PNG;
 - ordenação de reservas por data, tipo ou valor;
+- roteiro por cidade, com restaurantes, lojas, atrações, links, mapas e notas;
+- sugestão de cidades a partir dos períodos das hospedagens;
 - prazo de cancelamento gratuito;
 - convite por e-mail com permissão de visualização ou edição;
 - dashboard responsivo de custos e categorias.
@@ -56,8 +58,12 @@ As migrações estão em `supabase/migrations/`:
   e valores durante a edição;
 - `202607260004_attachment_storage_hardening.sql`: políticas e integridade do
   Storage de comprovantes.
+- `202607270001_booking_external_url.sql`: links externos nas reservas;
+- `202607280001_itinerary.sql`: cidades, itens de roteiro, validações, RLS e
+  vínculo opcional com hospedagens.
 
-O projeto Supabase `Partiu Viagens` já recebeu as quatro migrações.
+Consulte `AI_PROJECT_CONTEXT.local.md` para saber quais migrações já foram
+aplicadas no projeto Supabase conectado.
 
 ## Verificação
 
@@ -66,7 +72,7 @@ npm run lint
 npm test
 ```
 
-`npm test` inclui o build de produção, validações de viagens e reservas, o shell
-renderizado, a integração de autenticação, o Storage e as proteções principais
-do banco. A matriz executada e as lacunas ainda não homologadas estão em
+`npm test` inclui o build de produção, validações de viagens, reservas e roteiro,
+o shell renderizado, a integração de autenticação, o Storage e as proteções
+principais do banco. A matriz executada e as lacunas ainda não homologadas estão em
 [`docs/qa.md`](docs/qa.md).

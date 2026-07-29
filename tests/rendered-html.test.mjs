@@ -44,6 +44,8 @@ test("keeps auth, storage and database security wired", async () => {
     hardeningMigration,
     bookingIntegrityMigration,
     attachmentStorageMigration,
+    itineraryMigration,
+    itinerary,
   ] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../lib/supabase.ts", import.meta.url), "utf8"),
@@ -51,6 +53,8 @@ test("keeps auth, storage and database security wired", async () => {
     readFile(new URL("../supabase/migrations/202607260002_security_hardening.sql", import.meta.url), "utf8"),
     readFile(new URL("../supabase/migrations/202607260003_booking_update_integrity.sql", import.meta.url), "utf8"),
     readFile(new URL("../supabase/migrations/202607260004_attachment_storage_hardening.sql", import.meta.url), "utf8"),
+    readFile(new URL("../supabase/migrations/202607280001_itinerary.sql", import.meta.url), "utf8"),
+    readFile(new URL("../app/itinerary.tsx", import.meta.url), "utf8"),
   ]);
 
   assert.match(page, /signInWithOAuth/);
@@ -79,6 +83,9 @@ test("keeps auth, storage and database security wired", async () => {
   assert.match(page, /invite_user_to_trip/);
   assert.match(page, /booking-attachments/);
   assert.match(page, /booking_attachments\(id,storage_path,file_name,content_type,size_bytes,created_at\)/);
+  assert.match(page, /\{ id: "itinerary", label: "Roteiro"/);
+  assert.match(page, /\.from\("itinerary_stops"\)/);
+  assert.match(page, /\.from\("itinerary_items"\)/);
   assert.match(page, /createSignedUrl/);
   assert.match(page, /crypto\.randomUUID\(\)/);
   assert.match(page, /Pronto para enviar ao salvar/);
@@ -97,4 +104,13 @@ test("keeps auth, storage and database security wired", async () => {
   assert.match(attachmentStorageMigration, /booking_attachments_path_matches_booking/);
   assert.match(attachmentStorageMigration, /split_part\(name, '\/', 2\) = auth\.uid\(\)::text/);
   assert.match(attachmentStorageMigration, /members download booking files/);
+  assert.match(itineraryMigration, /alter table public\.itinerary_stops enable row level security/);
+  assert.match(itineraryMigration, /alter table public\.itinerary_items enable row level security/);
+  assert.match(itineraryMigration, /editors create itinerary stops/);
+  assert.match(itineraryMigration, /members read itinerary items/);
+  assert.match(itineraryMigration, /source_booking_id uuid references public\.bookings/);
+  assert.match(itineraryMigration, /A etapa deve estar dentro do período da viagem/);
+  assert.match(itinerary, /Encontramos cidades nas suas hospedagens/);
+  assert.match(itinerary, /Importar hospedagens/);
+  assert.match(itinerary, /Ver no mapa/);
 });

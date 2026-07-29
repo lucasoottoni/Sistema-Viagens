@@ -10,8 +10,17 @@ import { DateField } from "@/lib/date-field";
 import { DateRangeField } from "@/lib/date-range-field";
 import { SelectField } from "@/lib/select-field";
 import { formatBookingPeriod, toDateOnly } from "@/lib/dates";
+import { ItineraryDialog, ItineraryView, type ItineraryDialogState } from "@/app/itinerary";
+import {
+  compareItineraryItems,
+  compareItineraryStops,
+  type ItineraryItem,
+  type ItineraryItemDraft,
+  type ItineraryStop,
+  type ItineraryStopDraft,
+} from "@/lib/itinerary";
 
-type View = "dashboard" | "trips" | "bookings" | "invites";
+type View = "dashboard" | "trips" | "bookings" | "itinerary" | "invites";
 type Modal = "trip" | "booking" | "invite" | null;
 type OpenModal = (modal: Exclude<Modal, null>, tripId?: string, bookingId?: string) => void;
 type FormDrafts = Record<string, Record<string, string>>;
@@ -161,6 +170,7 @@ const navItems: { id: View; label: string; icon: string }[] = [
   { id: "dashboard", label: "Visão geral", icon: "⌂" },
   { id: "trips", label: "Minhas viagens", icon: "◇" },
   { id: "bookings", label: "Reservas e custos", icon: "▤" },
+  { id: "itinerary", label: "Roteiro", icon: "⌖" },
   { id: "invites", label: "Convites", icon: "✦" },
 ];
 
@@ -227,6 +237,11 @@ const pageCopy: Record<View, { eyebrow: string; title: string; description: stri
     eyebrow: "Tudo em um só lugar",
     title: "Reservas e custos",
     description: "Comprovantes, prazos e valores sem surpresas.",
+  },
+  itinerary: {
+    eyebrow: "Cada parada, no seu tempo",
+    title: "Roteiro",
+    description: "Cidades, lugares e ideias organizados dia a dia.",
   },
   invites: {
     eyebrow: "Viajar junto é melhor",
@@ -551,11 +566,13 @@ function Sidebar({
 function Header({
   active,
   openModal,
+  openItinerary,
   user,
   overviewTrip,
 }: {
   active: View;
   openModal: OpenModal;
+  openItinerary?: () => void;
   user: User;
   overviewTrip?: Trip | null;
 }) {
@@ -563,7 +580,9 @@ function Header({
   const displayName = String(user.user_metadata.full_name || user.email?.split("@")[0] || "Viajante").trim();
   const firstName = displayName.split(/\s+/)[0];
   const actionModal: Exclude<Modal, null> = active === "bookings" ? "booking" : active === "invites" ? "invite" : active === "dashboard" ? "booking" : "trip";
-  const actionLabel = active === "bookings" || active === "dashboard"
+  const actionLabel = active === "itinerary"
+    ? "Nova cidade"
+    : active === "bookings" || active === "dashboard"
     ? "Nova reserva"
     : active === "invites"
       ? "Convidar"
@@ -584,7 +603,11 @@ function Header({
         <button className="icon-button notification-button" aria-label="Notificações" title="Em desenvolvimento" disabled>♢<span /></button>
         <button
           className="primary-button"
-          onClick={() => openModal(actionModal, active === "dashboard" ? overviewTrip?.id : undefined)}
+          onClick={() => {
+            if (active === "itinerary") openItinerary?.();
+            else openModal(actionModal, active === "dashboard" ? overviewTrip?.id : undefined);
+          }}
+          disabled={active === "itinerary" && !openItinerary}
         >
           <span>＋</span>{actionLabel}
         </button>
@@ -2405,6 +2428,8 @@ export default function Home() {
   const [isRecoveringPassword, setIsRecoveringPassword] = useState(false);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [reservationItems, setReservationItems] = useState<ReservationItem[]>([]);
+  const [itineraryStops, setItineraryStops] = useState<ItineraryStop[]>([]);
+  const [itineraryDialog, setItineraryDialog] = useState<ItineraryDialogState | null>(null);
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
   const [notice, setNotice] = useState("");
   const [attachmentPreview, setAttachmentPreview] = useState<{ attachment: BookingAttachment; signedUrl: string } | null>(null);
@@ -2543,6 +2568,59 @@ export default function Home() {
       };
     }));
 
+    const tripPermissions = new Map(
+      (data || []).map((trip) => [
+        trip.id,
+        trip.owner_id === currentUserId
+          || trip.trip_members?.some((member) => member.user_id === currentUserId && (member.role === "owner" || member.role === "editor"))
+          || false,
+      ]),
+    );
+
+    const itineraryRequest = await supabase
+      .from("itinerary_stops")
+      .select("id,trip_id,city_name,region,country,starts_on,ends_on,notes,source_booking_id,position,updated_at,itinerary_items(id,stop_id,category,title,planned_on,planned_time,location_name,address,map_url,external_url,details,status,position,updated_at)")
+      .order("starts_on", { ascending: true })
+      .order("position", { ascending: true });
+
+    if (itineraryRequest.error) {
+      const missingItinerarySchema = itineraryRequest.error.code === "42P01"
+        || /itinerary_stops|schema cache/i.test(itineraryRequest.error.message);
+      setItineraryStops([]);
+      if (!missingItinerarySchema) setNotice(itineraryRequest.error.message);
+    } else {
+      setItineraryStops((itineraryRequest.data || []).map((stop) => ({
+        id: stop.id,
+        tripId: stop.trip_id,
+        cityName: stop.city_name,
+        region: stop.region || "",
+        country: stop.country || "",
+        startsOn: stop.starts_on,
+        endsOn: stop.ends_on,
+        notes: stop.notes || "",
+        sourceBookingId: stop.source_booking_id,
+        position: stop.position || 0,
+        updatedAt: stop.updated_at,
+        canEdit: tripPermissions.get(stop.trip_id) || false,
+        items: (stop.itinerary_items || []).map((item) => ({
+          id: item.id,
+          stopId: item.stop_id,
+          category: item.category as ItineraryItem["category"],
+          title: item.title,
+          plannedOn: item.planned_on || "",
+          plannedTime: item.planned_time || "",
+          locationName: item.location_name || "",
+          address: item.address || "",
+          mapUrl: item.map_url || "",
+          externalUrl: item.external_url || "",
+          details: item.details || "",
+          status: item.status as ItineraryItem["status"],
+          position: item.position || 0,
+          updatedAt: item.updated_at,
+        })).sort(compareItineraryItems),
+      })).sort(compareItineraryStops));
+    }
+
     const [{ data: invitationData, error: invitationError }, { data: authData }] = await Promise.all([
       supabase
         .from("trip_invitations")
@@ -2579,6 +2657,7 @@ export default function Home() {
       else {
         setTrips([]);
         setReservationItems([]);
+        setItineraryStops([]);
         setInvitations([]);
       }
     });
@@ -2599,6 +2678,126 @@ export default function Home() {
     if (error) throw error;
     await loadTrips(session.user.id);
     setActive("trips");
+  }
+
+  async function saveItineraryStop(draft: ItineraryStopDraft, stopId?: string, updatedAt?: string) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const payload = {
+      trip_id: draft.tripId,
+      city_name: draft.cityName,
+      region: draft.region || null,
+      country: draft.country || null,
+      starts_on: draft.startsOn,
+      ends_on: draft.endsOn,
+      notes: draft.notes || null,
+      source_booking_id: draft.sourceBookingId || null,
+      position: draft.position || 0,
+    };
+
+    if (stopId) {
+      const update = await supabase
+        .from("itinerary_stops")
+        .update(payload)
+        .eq("id", stopId)
+        .eq("updated_at", updatedAt || "")
+        .select("id")
+        .single();
+      if (update.error) throw update.error;
+    } else {
+      const creation = await supabase
+        .from("itinerary_stops")
+        .insert({ ...payload, created_by: session.user.id });
+      if (creation.error) throw creation.error;
+    }
+
+    await loadTrips(session.user.id);
+    setSelectedTripId(draft.tripId);
+    setActive("itinerary");
+    setNotice(stopId ? "Cidade atualizada no roteiro." : "Cidade adicionada ao roteiro.");
+  }
+
+  async function saveItineraryItem(draft: ItineraryItemDraft, itemId?: string, updatedAt?: string) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const stop = itineraryStops.find((candidate) => candidate.id === draft.stopId);
+    if (!stop) throw new Error("A cidade deste item não foi encontrada.");
+    const payload = {
+      stop_id: draft.stopId,
+      category: draft.category,
+      title: draft.title,
+      planned_on: draft.plannedOn || null,
+      planned_time: draft.plannedOn && draft.plannedTime ? draft.plannedTime : null,
+      location_name: draft.locationName || null,
+      address: draft.address || null,
+      map_url: draft.mapUrl || null,
+      external_url: draft.externalUrl || null,
+      details: draft.details || null,
+      status: draft.status,
+      position: draft.position || 0,
+    };
+
+    if (itemId) {
+      const update = await supabase
+        .from("itinerary_items")
+        .update(payload)
+        .eq("id", itemId)
+        .eq("updated_at", updatedAt || "")
+        .select("id")
+        .single();
+      if (update.error) throw update.error;
+    } else {
+      const creation = await supabase
+        .from("itinerary_items")
+        .insert({ ...payload, created_by: session.user.id });
+      if (creation.error) throw creation.error;
+    }
+
+    await loadTrips(session.user.id);
+    setSelectedTripId(stop.tripId);
+    setActive("itinerary");
+    setNotice(itemId ? "Item atualizado no roteiro." : "Lugar adicionado ao roteiro.");
+  }
+
+  async function importItineraryStops(drafts: ItineraryStopDraft[]) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    if (!drafts.length) return;
+    const creation = await supabase
+      .from("itinerary_stops")
+      .insert(drafts.map((draft, index) => ({
+        trip_id: draft.tripId,
+        created_by: session.user.id,
+        city_name: draft.cityName,
+        region: draft.region || null,
+        country: draft.country || null,
+        starts_on: draft.startsOn,
+        ends_on: draft.endsOn,
+        notes: draft.notes || null,
+        source_booking_id: draft.sourceBookingId || null,
+        position: draft.position ?? index,
+      })));
+    if (creation.error) throw creation.error;
+
+    await loadTrips(session.user.id);
+    setSelectedTripId(drafts[0].tripId);
+    setActive("itinerary");
+    setNotice(`${drafts.length} ${drafts.length === 1 ? "cidade importada" : "cidades importadas"} das hospedagens.`);
+  }
+
+  async function deleteItineraryStop(stop: ItineraryStop) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const removal = await supabase.from("itinerary_stops").delete().eq("id", stop.id);
+    if (removal.error) throw removal.error;
+    await loadTrips(session.user.id);
+    setNotice(`Cidade "${stop.cityName}" removida do roteiro.`);
+  }
+
+  async function deleteItineraryItem(item: ItineraryItem) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const stop = itineraryStops.find((candidate) => candidate.id === item.stopId);
+    const removal = await supabase.from("itinerary_items").delete().eq("id", item.id);
+    if (removal.error) throw removal.error;
+    await loadTrips(session.user.id);
+    setNotice(`"${item.title}" removido do roteiro.`);
+    if (stop) setSelectedTripId(stop.tripId);
   }
 
   async function saveBooking(booking: BookingDraft, bookingId?: string) {
@@ -2783,10 +2982,10 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (modal) return;
+    if (modal || itineraryDialog) return;
     document.body.style.overflow = "";
     document.documentElement.style.overflow = "";
-  }, [modal]);
+  }, [itineraryDialog, modal]);
 
   function viewTrip(tripId: string) {
     setSelectedTripId(tripId);
@@ -2814,6 +3013,12 @@ export default function Home() {
         <Header
           active={active}
           openModal={openModal}
+          openItinerary={(() => {
+            if (active !== "itinerary") return undefined;
+            const trip = trips.find((candidate) => candidate.id === selectedTripId) || trips[0];
+            if (!trip?.canEdit) return undefined;
+            return () => setItineraryDialog({ kind: "stop", trip });
+          })()}
           user={session.user}
           overviewTrip={active === "dashboard" ? (trips.find((trip) => trip.id === selectedTripId) || trips[0] || null) : null}
         />
@@ -2845,6 +3050,24 @@ export default function Home() {
           />
         )}
         {active === "bookings" && <BookingsView openModal={openModal} reservations={reservationItems} trips={trips} selectedTripId={selectedTripId} setSelectedTripId={setSelectedTripId} previewAttachment={previewAttachment} downloadAttachment={downloadAttachment} />}
+        {active === "itinerary" && (
+          <ItineraryView
+            trips={trips}
+            stops={itineraryStops}
+            lodgings={reservationItems
+              .filter((reservation) => reservation.category === "lodging")
+              .map((reservation) => ({
+                id: reservation.id,
+                tripId: reservation.tripId,
+                title: reservation.title,
+                startsOn: reservation.startsOn,
+                endsOn: reservation.endsOn,
+              }))}
+            selectedTripId={selectedTripId}
+            setSelectedTripId={setSelectedTripId}
+            openDialog={setItineraryDialog}
+          />
+        )}
         {active === "invites" && <InvitesView openModal={openModal} invitations={invitations} respond={respondToInvitation} />}
       </main>
       <nav className="mobile-nav" aria-label="Navegação móvel">
@@ -2869,6 +3092,24 @@ export default function Home() {
           previewAttachment={previewAttachment}
           downloadAttachment={downloadAttachment}
           removeAttachment={removeAttachment}
+        />
+      )}
+      {itineraryDialog && (
+        <ItineraryDialog
+          key={`${itineraryDialog.kind}:${
+            itineraryDialog.kind === "stop"
+              ? itineraryDialog.stop?.id || itineraryDialog.trip.id
+              : itineraryDialog.kind === "item"
+                ? itineraryDialog.item?.id || itineraryDialog.stop.id
+                : itineraryDialog.trip.id
+          }`}
+          dialog={itineraryDialog}
+          close={() => setItineraryDialog(null)}
+          saveStop={saveItineraryStop}
+          saveItem={saveItineraryItem}
+          importStops={importItineraryStops}
+          deleteStop={deleteItineraryStop}
+          deleteItem={deleteItineraryItem}
         />
       )}
       {attachmentPreview && (
@@ -2901,6 +3142,7 @@ export default function Home() {
               const deletedTitle = tripToDelete.title;
               setTrips((prev) => prev.filter((t) => t.id !== deletedId));
               setReservationItems((prev) => prev.filter((r) => r.tripId !== deletedId));
+              setItineraryStops((prev) => prev.filter((stop) => stop.tripId !== deletedId));
               if (selectedTripId === deletedId) {
                 setSelectedTripId("");
               }
