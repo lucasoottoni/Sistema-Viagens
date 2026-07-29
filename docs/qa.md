@@ -18,6 +18,11 @@ Executada com `npm run lint` e `npm test`:
 - taxas negativas;
 - tipo e limite de 10 MB dos comprovantes;
 - tradução de erros técnicos do banco para mensagens úteis.
+- períodos de cidades limitados pelas datas da viagem;
+- datas de itens limitadas pelo período da cidade;
+- links externos do roteiro;
+- ordenação cronológica das cidades e dos itens, com ideias sem data ao final;
+- presença das políticas RLS do roteiro e do vínculo seguro com hospedagens.
 
 ## Verificação manual no navegador
 
@@ -42,6 +47,15 @@ Executada com `npm run lint` e `npm test`:
 - preservação de outro comprovante durante a remoção do arquivo usado no QA.
 - ordenação cronológica das reservas, com itens sem data ao final;
 - ordenação alternativa por data inversa, tipo, maior valor e menor valor.
+- criação real de uma cidade de QA no Supabase;
+- criação de item com localização, link de mapa, link externo e detalhes;
+- persistência da cidade e do item após recarregar a aplicação;
+- edição e exclusão do item;
+- exclusão da cidade, com confirmação de que as tabelas voltaram a zero
+  registros de QA;
+- leitura das nove hospedagens reais como sugestões, com períodos preservados e
+  normalização de `Hotel Austin` para `Austin`;
+- RLS habilitado e quatro políticas ativas em cada tabela do roteiro.
 
 ## Ainda não homologado como pronto
 
@@ -54,6 +68,9 @@ Executada com `npm run lint` e `npm test`:
 - campos complementares de reserva: fornecedor, código de confirmação,
   observações e política textual de cancelamento;
 - matriz em aparelhos físicos e navegadores além do Chrome.
+- revisão e importação de cidades sugeridas por hospedagens;
+- perfis editor e somente leitura no roteiro;
+- layout do roteiro em desktop e no viewport móvel de 390 × 844.
 
 Controles visuais dessas funcionalidades permanecem desabilitados enquanto não
 há implementação correspondente.

@@ -45,6 +45,22 @@ centralizando planejamento, reservas, custos, milhas, comprovantes e colaboraç�
 - Alertas de prazos de cancelamento.
 - Participantes e permissões.
 
+## Roteiro
+
+- Cada viagem possui uma sequência cronológica de cidades ou etapas.
+- A chegada e a saída de cada cidade precisam estar dentro das datas da viagem.
+- Cada cidade pode registrar estado/região, país e observações.
+- Hospedagens ainda não vinculadas aparecem como sugestões de cidades.
+- Antes de importar uma hospedagem, o usuário revisa o nome da cidade; as datas
+  de check-in e check-out são aproveitadas sem alterar a reserva original.
+- Cada cidade aceita itens nas categorias restaurante, loja, lugar, experiência,
+  noite, deslocamento e outros.
+- Itens podem ter data, horário, status, nome do local, endereço, link de mapa,
+  link externo e detalhes.
+- Ideias sem data aparecem depois dos compromissos programados.
+- Proprietários e editores podem criar, alterar e excluir; leitores apenas
+  consultam.
+
 ## Fora do MVP
 
 - Divisão de despesas entre viajantes.
@@ -59,5 +75,4 @@ centralizando planejamento, reservas, custos, milhas, comprovantes e colaboraç�
 - Autenticação, PostgreSQL e arquivos: Supabase Free.
 - Segurança: Row Level Security em todas as tabelas expostas.
 - Hospedagem inicial: Cloudflare; a interface permanece compatível com migração
-  futura para Vercel.
-
+  futura para Vercel. A produção atual usa Vercel com build Nitro.
