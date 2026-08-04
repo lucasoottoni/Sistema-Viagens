@@ -2155,6 +2155,7 @@ function ModalDialog({
           </div>
           <button type="button" className="modal-close" onClick={() => closeDialog()} aria-label="Fechar">×</button>
         </div>
+        {(modal === "trip" || modal === "invite") && (
         <div className="modal-body">
         {modal === "trip" && (
           <form className="app-form" onSubmit={submitTrip} noValidate>
@@ -2257,8 +2258,11 @@ function ModalDialog({
             <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button><button className="primary-button" disabled={busy || !trips.length}>{busy ? "Enviando…" : "Enviar convite"}</button></div>
           </form>
         )}
+        </div>
+        )}
         {modal === "booking" && (
-          <form className="app-form booking-form" onSubmit={submitBooking} noValidate>
+          <form className="app-form booking-form modal-form-shell" onSubmit={submitBooking} noValidate>
+            <div className="modal-body">
             <section className="form-section">
               <header className="form-section-header">
                 <h3>Contexto</h3>
@@ -2535,11 +2539,12 @@ function ModalDialog({
                 </div>
               </div>
             )}
+            </div>
             <div className={`modal-actions booking-modal-actions${confirmDeleteBooking ? " is-confirming-delete" : ""}`}>
               {editingBooking && (
                 <button
                   type="button"
-                  className={confirmDeleteBooking ? "danger-button" : "danger-link-button"}
+                  className={confirmDeleteBooking ? "danger-button" : "secondary-button danger-outline-button"}
                   disabled={busy}
                   onClick={() => {
                     if (confirmDeleteBooking) void performDeleteBooking();
@@ -2577,7 +2582,6 @@ function ModalDialog({
             </div>
           </form>
         )}
-        </div>
       </section>
     </div>
   );

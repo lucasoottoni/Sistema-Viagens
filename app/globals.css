@@ -2961,6 +2961,45 @@ input:-webkit-autofill:active {
   position: sticky;
   bottom: 0;
 }
+/* Booking modal: footer pinned outside the scroll area (no floating overlay). */
+.modal-form-shell {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+}
+.modal-form-shell > .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.modal-form-shell > .modal-actions {
+  bottom: auto;
+  flex-shrink: 0;
+  margin-top: 0;
+  padding: 12px 16px 16px;
+  position: static;
+  z-index: 2;
+}
+.modal-form-shell > .modal-actions .secondary-button,
+.modal-form-shell > .modal-actions .primary-button,
+.modal-form-shell > .modal-actions .danger-button {
+  min-height: 42px;
+}
+.danger-outline-button {
+  background: #fff !important;
+  border-color: #e8b4ad !important;
+  color: #b64a39 !important;
+}
+.danger-outline-button:hover {
+  background: #fef5f3 !important;
+  border-color: #d9897f !important;
+  color: #9f2d20 !important;
+}
+.danger-outline-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
 
 /* Modern select */
 .select-field {
@@ -3867,7 +3906,7 @@ input:-webkit-autofill:active {
   background: linear-gradient(180deg, #fffafa 0%, #fff 100%);
 }
 .booking-delete-impact {
-  margin: 4px 0 0;
+  margin: 8px 0 4px;
   animation: booking-delete-in 180ms ease-out;
 }
 @keyframes booking-delete-in {
@@ -4116,9 +4155,9 @@ input:-webkit-autofill:active {
   .itinerary-modal-actions .danger-link-button,
   .itinerary-modal-actions .danger-button { width: 100%; }
   .booking-modal-actions .modal-actions-spacer { display: none; }
-  .booking-modal-actions .danger-link-button,
-  .booking-modal-actions .danger-button { width: 100%; }
-  .booking-modal-actions .secondary-button,
+  .booking-modal-actions .danger-button,
+  .booking-modal-actions .danger-outline-button { width: 100%; order: 3; }
+  .booking-modal-actions .secondary-button:not(.danger-outline-button),
   .booking-modal-actions .primary-button { flex: 1 1 calc(50% - 5px); }
   .mobile-nav {
     align-items: center;
