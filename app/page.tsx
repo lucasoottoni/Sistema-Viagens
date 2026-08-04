@@ -2526,59 +2526,61 @@ function ModalDialog({
             </section>
 
             {error && <p className="form-error">{error}</p>}
-            {confirmDeleteBooking && editingBooking && (
-              <div className="delete-impact-box booking-delete-impact" role="alert">
-                <span className="impact-icon" aria-hidden="true">⚠️</span>
-                <div>
-                  <strong>Excluir “{editingBooking.title}”?</strong>
-                  <p>
-                    {editingBooking.attachments.length > 0
-                      ? `A reserva${editingBooking.attachments.length === 1 ? " e o comprovante" : ` e os ${editingBooking.attachments.length} comprovantes`} serão removidos permanentemente. Os totais da viagem serão atualizados.`
-                      : "A reserva será removida permanentemente e os totais da viagem serão atualizados."}
-                  </p>
-                </div>
-              </div>
-            )}
             </div>
-            <div className={`modal-actions booking-modal-actions${confirmDeleteBooking ? " is-confirming-delete" : ""}`}>
-              {editingBooking && (
-                <button
-                  type="button"
-                  className={confirmDeleteBooking ? "danger-button" : "secondary-button danger-outline-button"}
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirmDeleteBooking) void performDeleteBooking();
-                    else {
-                      setError("");
-                      setConfirmDeleteBooking(true);
-                    }
-                  }}
-                >
-                  {busy && confirmDeleteBooking
-                    ? "Excluindo…"
-                    : confirmDeleteBooking
-                      ? "Sim, excluir"
-                      : "Excluir reserva"}
-                </button>
+            <div className={`booking-modal-footer${confirmDeleteBooking ? " is-confirming-delete" : ""}`}>
+              {confirmDeleteBooking && editingBooking && (
+                <div className="delete-impact-box booking-delete-impact" role="alert">
+                  <span className="impact-icon" aria-hidden="true">⚠️</span>
+                  <div>
+                    <strong>Excluir “{editingBooking.title}”?</strong>
+                    <p>
+                      {editingBooking.attachments.length > 0
+                        ? `A reserva${editingBooking.attachments.length === 1 ? " e o comprovante" : ` e os ${editingBooking.attachments.length} comprovantes`} serão removidos permanentemente. Os totais da viagem serão atualizados.`
+                        : "A reserva será removida permanentemente e os totais da viagem serão atualizados."}
+                    </p>
+                  </div>
+                </div>
               )}
-              <span className="modal-actions-spacer" />
-              {confirmDeleteBooking ? (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={busy}
-                  onClick={() => setConfirmDeleteBooking(false)}
-                >
-                  Manter reserva
-                </button>
-              ) : (
-                <>
-                  <button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button>
-                  <button className="primary-button" disabled={busy || !trips.length}>
-                    {busy ? selectedFile ? "Enviando comprovante…" : "Salvando…" : editingBooking ? "Salvar alterações" : "Salvar reserva"}
+              <div className="modal-actions booking-modal-actions">
+                {editingBooking && (
+                  <button
+                    type="button"
+                    className={confirmDeleteBooking ? "danger-button" : "secondary-button danger-outline-button"}
+                    disabled={busy}
+                    onClick={() => {
+                      if (confirmDeleteBooking) void performDeleteBooking();
+                      else {
+                        setError("");
+                        setConfirmDeleteBooking(true);
+                      }
+                    }}
+                  >
+                    {busy && confirmDeleteBooking
+                      ? "Excluindo…"
+                      : confirmDeleteBooking
+                        ? "Sim, excluir"
+                        : "Excluir reserva"}
                   </button>
-                </>
-              )}
+                )}
+                <span className="modal-actions-spacer" />
+                {confirmDeleteBooking ? (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteBooking(false)}
+                  >
+                    Manter reserva
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button>
+                    <button className="primary-button" disabled={busy || !trips.length}>
+                      {busy ? selectedFile ? "Enviando comprovante…" : "Salvando…" : editingBooking ? "Salvar alterações" : "Salvar reserva"}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </form>
         )}

@@ -2973,17 +2973,28 @@ input:-webkit-autofill:active {
   flex: 1 1 auto;
   min-height: 0;
 }
-.modal-form-shell > .modal-actions {
-  bottom: auto;
+.modal-form-shell > .booking-modal-footer {
+  background: #fff;
+  border-top: 1px solid #ece6dd;
   flex-shrink: 0;
-  margin-top: 0;
   padding: 12px 16px 16px;
-  position: static;
   z-index: 2;
 }
-.modal-form-shell > .modal-actions .secondary-button,
-.modal-form-shell > .modal-actions .primary-button,
-.modal-form-shell > .modal-actions .danger-button {
+.modal-form-shell > .booking-modal-footer.is-confirming-delete {
+  background: linear-gradient(180deg, #fffafa 0%, #fff 100%);
+  border-top-color: #fecaca;
+}
+.modal-form-shell > .booking-modal-footer > .modal-actions {
+  background: transparent;
+  border-top: 0;
+  bottom: auto;
+  margin-top: 0;
+  padding: 0;
+  position: static;
+}
+.modal-form-shell > .booking-modal-footer .secondary-button,
+.modal-form-shell > .booking-modal-footer .primary-button,
+.modal-form-shell > .booking-modal-footer .danger-button {
   min-height: 42px;
 }
 .danger-outline-button {
@@ -3901,13 +3912,12 @@ input:-webkit-autofill:active {
 .itinerary-modal-actions { flex-wrap: wrap; }
 .modal-actions-spacer { flex: 1; }
 .booking-modal-actions { flex-wrap: wrap; align-items: center; }
-.booking-modal-actions.is-confirming-delete {
-  border-top-color: #fecaca;
-  background: linear-gradient(180deg, #fffafa 0%, #fff 100%);
-}
 .booking-delete-impact {
-  margin: 8px 0 4px;
+  margin: 0 0 12px;
   animation: booking-delete-in 180ms ease-out;
+}
+.booking-delete-impact p {
+  margin: 4px 0 0;
 }
 @keyframes booking-delete-in {
   from { opacity: 0; transform: translateY(4px); }
