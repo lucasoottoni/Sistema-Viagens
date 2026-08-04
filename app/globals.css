@@ -3861,6 +3861,19 @@ input:-webkit-autofill:active {
 }
 .itinerary-modal-actions { flex-wrap: wrap; }
 .modal-actions-spacer { flex: 1; }
+.booking-modal-actions { flex-wrap: wrap; align-items: center; }
+.booking-modal-actions.is-confirming-delete {
+  border-top-color: #fecaca;
+  background: linear-gradient(180deg, #fffafa 0%, #fff 100%);
+}
+.booking-delete-impact {
+  margin: 4px 0 0;
+  animation: booking-delete-in 180ms ease-out;
+}
+@keyframes booking-delete-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .danger-link-button {
   background: transparent;
   border: 0;
@@ -3870,6 +3883,17 @@ input:-webkit-autofill:active {
   font-weight: 750;
   min-height: 42px;
   padding: 0 8px;
+  transition: color 0.15s ease;
+}
+.danger-link-button:hover {
+  color: #9f2d20;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.danger-link-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  text-decoration: none;
 }
 .itinerary-import-intro {
   align-items: center;
@@ -4091,6 +4115,11 @@ input:-webkit-autofill:active {
   .itinerary-modal-actions .modal-actions-spacer { display: none; }
   .itinerary-modal-actions .danger-link-button,
   .itinerary-modal-actions .danger-button { width: 100%; }
+  .booking-modal-actions .modal-actions-spacer { display: none; }
+  .booking-modal-actions .danger-link-button,
+  .booking-modal-actions .danger-button { width: 100%; }
+  .booking-modal-actions .secondary-button,
+  .booking-modal-actions .primary-button { flex: 1 1 calc(50% - 5px); }
   .mobile-nav {
     align-items: center;
     background: rgba(255, 253, 249, 0.96);

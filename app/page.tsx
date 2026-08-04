@@ -1837,6 +1837,7 @@ function ModalDialog({
   trips,
   addTrip,
   saveBooking,
+  deleteBooking,
   sendInvite,
   previewAttachment,
   downloadAttachment,
@@ -1850,6 +1851,7 @@ function ModalDialog({
   trips: Trip[];
   addTrip: (trip: TripDraft) => Promise<void>;
   saveBooking: (booking: BookingDraft, bookingId?: string) => Promise<void>;
+  deleteBooking: (booking: ReservationItem) => Promise<void>;
   sendInvite: (invite: InviteDraft) => Promise<void>;
   previewAttachment: (attachment: BookingAttachment) => Promise<void>;
   downloadAttachment: (attachment: BookingAttachment) => Promise<void>;
@@ -1895,6 +1897,7 @@ function ModalDialog({
   const [fileInputKey, setFileInputKey] = useState(0);
   const [confirmRemoveAttachmentId, setConfirmRemoveAttachmentId] = useState("");
   const [removingAttachmentId, setRemovingAttachmentId] = useState("");
+  const [confirmDeleteBooking, setConfirmDeleteBooking] = useState(false);
   const currentDraft = formDrafts[draftKey] || {};
   const paymentType = currentDraft.paymentType || "cash";
   const bookingType = currentDraft.category || "lodging";
@@ -1913,6 +1916,7 @@ function ModalDialog({
   if (!modal) return null;
 
   function updateDraft(field: string, value: string) {
+    if (confirmDeleteBooking) setConfirmDeleteBooking(false);
     setFormDrafts((current) => {
       const next = { ...current, [draftKey]: { ...(current[draftKey] || {}), [field]: value } };
       persistFormDrafts(draftOwnerId, next);
@@ -2043,8 +2047,24 @@ function ModalDialog({
     }
   }
 
+  async function performDeleteBooking() {
+    if (!editingBooking) return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteBooking(editingBooking);
+      finishDialog();
+    } catch (cause) {
+      setError(explainAppError(cause, "Não foi possível excluir a reserva."));
+      setConfirmDeleteBooking(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitBooking(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (confirmDeleteBooking) return;
     setBusy(true);
     setError("");
     const form = new FormData(event.currentTarget);
@@ -2502,11 +2522,58 @@ function ModalDialog({
             </section>
 
             {error && <p className="form-error">{error}</p>}
-            <div className="modal-actions">
-              <button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button>
-              <button className="primary-button" disabled={busy || !trips.length}>
-                {busy ? selectedFile ? "Enviando comprovante…" : "Salvando…" : editingBooking ? "Salvar alterações" : "Salvar reserva"}
-              </button>
+            {confirmDeleteBooking && editingBooking && (
+              <div className="delete-impact-box booking-delete-impact" role="alert">
+                <span className="impact-icon" aria-hidden="true">⚠️</span>
+                <div>
+                  <strong>Excluir “{editingBooking.title}”?</strong>
+                  <p>
+                    {editingBooking.attachments.length > 0
+                      ? `A reserva${editingBooking.attachments.length === 1 ? " e o comprovante" : ` e os ${editingBooking.attachments.length} comprovantes`} serão removidos permanentemente. Os totais da viagem serão atualizados.`
+                      : "A reserva será removida permanentemente e os totais da viagem serão atualizados."}
+                  </p>
+                </div>
+              </div>
+            )}
+            <div className={`modal-actions booking-modal-actions${confirmDeleteBooking ? " is-confirming-delete" : ""}`}>
+              {editingBooking && (
+                <button
+                  type="button"
+                  className={confirmDeleteBooking ? "danger-button" : "danger-link-button"}
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirmDeleteBooking) void performDeleteBooking();
+                    else {
+                      setError("");
+                      setConfirmDeleteBooking(true);
+                    }
+                  }}
+                >
+                  {busy && confirmDeleteBooking
+                    ? "Excluindo…"
+                    : confirmDeleteBooking
+                      ? "Sim, excluir"
+                      : "Excluir reserva"}
+                </button>
+              )}
+              <span className="modal-actions-spacer" />
+              {confirmDeleteBooking ? (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => setConfirmDeleteBooking(false)}
+                >
+                  Manter reserva
+                </button>
+              ) : (
+                <>
+                  <button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button>
+                  <button className="primary-button" disabled={busy || !trips.length}>
+                    {busy ? selectedFile ? "Enviando comprovante…" : "Salvando…" : editingBooking ? "Salvar alterações" : "Salvar reserva"}
+                  </button>
+                </>
+              )}
             </div>
           </form>
         )}
@@ -3372,6 +3439,37 @@ export default function Home() {
     setNotice("Comprovante removido.");
   }
 
+  async function deleteBooking(booking: ReservationItem) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    if (!booking.canEdit) throw new Error("Você não tem permissão para excluir esta reserva.");
+
+    // Remove a reserva primeiro (cascade limpa metadados dos anexos). Storage depois,
+    // para não perder comprovantes se o delete no banco falhar.
+    const removal = await supabase.from("bookings").delete().eq("id", booking.id);
+    if (removal.error) throw removal.error;
+
+    const storagePaths = booking.attachments.map((attachment) => attachment.storagePath).filter(Boolean);
+    if (storagePaths.length) {
+      const storageRemoval = await supabase.storage.from("booking-attachments").remove(storagePaths);
+      if (storageRemoval.error) {
+        // A reserva já saiu; não bloqueia o fluxo por arquivo órfão no storage.
+        console.warn("Falha ao limpar comprovantes no storage após excluir reserva:", storageRemoval.error);
+      }
+    }
+
+    if (
+      attachmentPreview
+      && booking.attachments.some((attachment) => attachment.id === attachmentPreview.attachment.id)
+    ) {
+      setAttachmentPreview(null);
+    }
+
+    setReservationItems((prev) => prev.filter((item) => item.id !== booking.id));
+    await loadTrips(session.user.id);
+    setActive("bookings");
+    setNotice(`Reserva "${booking.title}" excluída.`);
+  }
+
   async function sendInvite(invite: InviteDraft) {
     const { error } = await supabase.rpc("invite_user_to_trip", {
       requested_trip_id: invite.tripId,
@@ -3549,6 +3647,7 @@ export default function Home() {
           trips={trips}
           addTrip={addTrip}
           saveBooking={saveBooking}
+          deleteBooking={deleteBooking}
           sendInvite={sendInvite}
           previewAttachment={previewAttachment}
           downloadAttachment={downloadAttachment}

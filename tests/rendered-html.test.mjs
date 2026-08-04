@@ -95,6 +95,9 @@ test("keeps auth, storage and database security wired", async () => {
   assert.doesNotMatch(page, />BC<\/span>/);
   assert.match(page, /viewTrip\(trip\.id\)/);
   assert.match(page, /Editar \$\{reservation\.title\}/);
+  assert.match(page, /Excluir reserva/);
+  assert.match(page, /async function deleteBooking/);
+  assert.match(page, /\.from\("bookings"\)\.delete\(\)\.eq\("id", booking\.id\)/);
   assert.match(page, /\.update\(payload\)\s*\.eq\("id", bookingId\)\s*\.eq\("updated_at"/);
   assert.match(page, /calculateMilesTotalCents/);
   assert.match(page, /sortReservations\(filtered, sort\)/);
