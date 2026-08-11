@@ -49,6 +49,7 @@ import {
 import { ShoppingDialog, ShoppingView, type ShoppingDialogState } from "@/app/shopping";
 import {
   compressShoppingImage,
+  coerceShoppingCurrency,
   type ShoppingItem,
   type ShoppingItemDraft,
   type ShoppingList,
@@ -2196,7 +2197,7 @@ function ModalDialog({
         )}
         {modal === "invite" && (
           <form className="app-form" onSubmit={submitInvite}>
-            <label className="field">
+            <div className="field">
               <span className="field-label">Viagem</span>
               <SelectField
                 name="tripId"
@@ -2207,7 +2208,7 @@ function ModalDialog({
                 options={tripSelectOptions}
                 placeholder="Selecione a viagem"
               />
-            </label>
+            </div>
             <label className="field">
               <span className="field-label">E-mail do usuário</span>
               <input className="field-control" name="email" type="email" placeholder="viajante@email.com" value={currentDraft.email || ""} onChange={(event) => updateDraft("email", event.target.value)} required />
@@ -2268,7 +2269,7 @@ function ModalDialog({
                 <h3>Contexto</h3>
                 <p>A qual viagem esta reserva pertence</p>
               </header>
-              <label className="field">
+              <div className="field">
                 <span className="field-label">Viagem</span>
                 <SelectField
                   name={editingBooking ? undefined : "tripId"}
@@ -2280,7 +2281,7 @@ function ModalDialog({
                   options={tripSelectOptions}
                   placeholder="Selecione a viagem"
                 />
-              </label>
+              </div>
               {editingBooking && <input type="hidden" name="tripId" value={currentDraft.tripId || ""} />}
             </section>
 
@@ -2900,7 +2901,7 @@ export default function Home() {
           recipient: item.recipient || "",
           targetPriceCents: item.target_price_cents,
           actualPriceCents: item.actual_price_cents,
-          currency: item.currency,
+          currency: coerceShoppingCurrency(item.currency),
           practicalNotes: item.practical_notes || "",
           purchasedAt: item.purchased_at,
           position: item.position || 0,
@@ -2917,7 +2918,7 @@ export default function Home() {
             mapUrl: source.map_url || "",
             openingHours: source.opening_hours || "",
             observedPriceCents: source.observed_price_cents,
-            currency: source.currency,
+            currency: coerceShoppingCurrency(source.currency),
             availability: source.availability || "",
             visitOn: source.visit_on || "",
             deliveryDestination: source.delivery_destination || "",
@@ -3150,7 +3151,7 @@ export default function Home() {
       map_url: source.mapUrl || null,
       opening_hours: source.openingHours || null,
       observed_price_cents: source.observedPriceCents,
-      currency: source.currency,
+      currency: coerceShoppingCurrency(source.currency),
       availability: source.availability || null,
       visit_on: source.visitOn || null,
       delivery_destination: source.deliveryDestination || null,
@@ -3185,11 +3186,27 @@ export default function Home() {
   async function saveShoppingSource(
     item: ShoppingItem,
     source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">,
+    editingSource?: ShoppingSource,
   ) {
     if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
     if (source.isPreferred) {
-      const reset = await supabase.from("shopping_item_sources").update({ is_preferred: false }).eq("item_id", item.id);
+      let resetQuery = supabase
+        .from("shopping_item_sources")
+        .update({ is_preferred: false })
+        .eq("item_id", item.id);
+      if (editingSource) resetQuery = resetQuery.neq("id", editingSource.id);
+      const reset = await resetQuery;
       if (reset.error) throw reset.error;
+    }
+    if (editingSource) {
+      const { error } = await supabase
+        .from("shopping_item_sources")
+        .update(shoppingSourcePayload(source))
+        .eq("id", editingSource.id);
+      if (error) throw error;
+      await loadTrips(session.user.id);
+      setNotice("Opção de compra atualizada.");
+      return;
     }
     const { error } = await supabase.from("shopping_item_sources").insert({
       item_id: item.id,
@@ -3223,7 +3240,7 @@ export default function Home() {
       recipient: draft.recipient || null,
       target_price_cents: draft.targetPriceCents,
       actual_price_cents: draft.actualPriceCents,
-      currency: draft.currency,
+      currency: coerceShoppingCurrency(draft.currency),
       practical_notes: draft.practicalNotes || null,
       purchased_at: purchasedAt,
     };
@@ -3248,16 +3265,16 @@ export default function Home() {
       itemId = creation.data.id;
     }
 
-    const existingSource = editingItem?.sources[0];
-    if (draft.source.isPreferred) {
-      const reset = await supabase.from("shopping_item_sources").update({ is_preferred: false }).eq("item_id", itemId);
-      if (reset.error) throw reset.error;
+    // On create: insert the first purchase option. On edit: never overwrite other sources.
+    if (draft.source) {
+      if (draft.source.isPreferred) {
+        const reset = await supabase.from("shopping_item_sources").update({ is_preferred: false }).eq("item_id", itemId);
+        if (reset.error) throw reset.error;
+      }
+      const sourcePayload = { item_id: itemId, ...shoppingSourcePayload(draft.source) };
+      const sourceResult = await supabase.from("shopping_item_sources").insert(sourcePayload);
+      if (sourceResult.error) throw sourceResult.error;
     }
-    const sourcePayload = { item_id: itemId, ...shoppingSourcePayload(draft.source) };
-    const sourceResult = existingSource
-      ? await supabase.from("shopping_item_sources").update(sourcePayload).eq("id", existingSource.id)
-      : await supabase.from("shopping_item_sources").insert(sourcePayload);
-    if (sourceResult.error) throw sourceResult.error;
 
     const existingImageCount = editingItem?.images.length || 0;
     if (existingImageCount + draft.imageFiles.length > 5) {
@@ -3684,13 +3701,14 @@ export default function Home() {
             shoppingDialog.kind === "list"
               ? shoppingDialog.trip.id
               : shoppingDialog.kind === "source"
-                ? shoppingDialog.item.id
-                : shoppingDialog.item?.id || shoppingDialog.list.id
+                ? `${shoppingDialog.item.id}:${shoppingDialog.source?.id || "new"}`
+                : shoppingDialog.item?.id || `new:${shoppingDialog.list.id}`
           }`}
           dialog={shoppingDialog}
           trips={trips}
           lists={shoppingLists}
           close={() => setShoppingDialog(null)}
+          openDialog={setShoppingDialog}
           saveList={saveShoppingList}
           saveItem={saveShoppingItem}
           saveSource={saveShoppingSource}

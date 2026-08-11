@@ -1,3 +1,49 @@
+/** Currencies supported in shopping lists (native storage, no FX). */
+export const SHOPPING_CURRENCIES = ["BRL", "USD"] as const;
+export type ShoppingCurrency = (typeof SHOPPING_CURRENCIES)[number];
+
+export const shoppingCurrencyMeta: Record<
+  ShoppingCurrency,
+  { code: ShoppingCurrency; label: string; shortLabel: string; symbol: string }
+> = {
+  BRL: { code: "BRL", label: "Real (R$)", shortLabel: "R$", symbol: "R$" },
+  USD: { code: "USD", label: "Dólar (US$)", shortLabel: "US$", symbol: "US$" },
+};
+
+export function isShoppingCurrency(value: string): value is ShoppingCurrency {
+  return (SHOPPING_CURRENCIES as readonly string[]).includes(value);
+}
+
+export function normalizeShoppingCurrency(value: string | null | undefined): ShoppingCurrency {
+  const code = String(value || "BRL").trim().toUpperCase();
+  return isShoppingCurrency(code) ? code : "BRL";
+}
+
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+
+function moneyFormatter(currency: ShoppingCurrency) {
+  const key = currency;
+  let formatter = moneyFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency,
+      currencyDisplay: "symbol",
+    });
+    moneyFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+/** Format minor units (cents) in the given shopping currency. */
+export function formatMoneyCents(
+  cents: number | null | undefined,
+  currency: string | null | undefined = "BRL",
+) {
+  if (cents === null || cents === undefined) return "—";
+  return moneyFormatter(normalizeShoppingCurrency(currency)).format(cents / 100);
+}
+
 export function parseMoneyToCents(input: FormDataEntryValue | string | null) {
   const raw = String(input || "")
     .trim()

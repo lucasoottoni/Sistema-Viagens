@@ -1,13 +1,23 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import { centsToInputValue, parseMoneyToCents } from "@/lib/money";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  centsToInputValue,
+  formatMoneyCents,
+  normalizeShoppingCurrency,
+  parseMoneyToCents,
+  shoppingCurrencyMeta,
+  type ShoppingCurrency,
+} from "@/lib/money";
 import {
   calculatePurchaseBy,
+  coerceShoppingCurrency,
   shoppingCategories,
   shoppingPriorityMeta,
   shoppingStatusMeta,
   validateShoppingDraft,
+  validateShoppingSourceCurrency,
+  type ShoppingImage,
   type ShoppingItem,
   type ShoppingItemDraft,
   type ShoppingList,
@@ -30,12 +40,69 @@ type ShoppingTrip = {
 export type ShoppingDialogState =
   | { kind: "list"; trip: ShoppingTrip }
   | { kind: "item"; trip: ShoppingTrip; list: ShoppingList; item?: ShoppingItem }
-  | { kind: "source"; trip: ShoppingTrip; list: ShoppingList; item: ShoppingItem };
+  | { kind: "source"; trip: ShoppingTrip; list: ShoppingList; item: ShoppingItem; source?: ShoppingSource };
 
-const money = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
+function CurrencyToggle({
+  name,
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  name: string;
+  value: ShoppingCurrency;
+  onChange: (currency: ShoppingCurrency) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <div className="shopping-currency-toggle" role="group" aria-label={ariaLabel}>
+      <input type="hidden" name={name} value={value} />
+      {(Object.keys(shoppingCurrencyMeta) as ShoppingCurrency[]).map((code) => {
+        const meta = shoppingCurrencyMeta[code];
+        return (
+          <button
+            key={code}
+            type="button"
+            className={value === code ? "active" : ""}
+            aria-pressed={value === code}
+            onClick={() => onChange(code)}
+          >
+            {meta.shortLabel}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Single price input with currency affix (currency chosen once at form level). */
+function PriceInput({
+  label,
+  name,
+  defaultCents,
+  currency,
+}: {
+  label: string;
+  name: string;
+  defaultCents?: number | null;
+  currency: ShoppingCurrency;
+}) {
+  const meta = shoppingCurrencyMeta[currency];
+  return (
+    <label className="shopping-price-field">
+      <span>{label}</span>
+      <span className="shopping-price-control">
+        <span className="shopping-price-affix" aria-hidden="true">{meta.shortLabel}</span>
+        <input
+          name={name}
+          inputMode="decimal"
+          defaultValue={centsToInputValue(defaultCents)}
+          placeholder="0,00"
+          aria-label={`${label} em ${meta.label}`}
+        />
+      </span>
+    </label>
+  );
+}
 
 function shortDate(value: string) {
   if (!value) return "";
@@ -57,12 +124,256 @@ function sourceSummary(source: ShoppingSource) {
   return [source.storeName, source.cityName].filter(Boolean).join(" · ") || "Loja física";
 }
 
+function sourceLabel(source: ShoppingSource) {
+  if (source.sourceType === "online") {
+    return source.storeName.trim() || "Compra online";
+  }
+  return [source.storeName, source.cityName].filter(Boolean).join(" · ") || "Loja física";
+}
+
+/** Primary outbound link for a purchase option: product page (online) or map (physical). */
+function sourcePrimaryUrl(source: ShoppingSource) {
+  if (source.sourceType === "online" && source.productUrl) return source.productUrl;
+  if (source.sourceType === "physical" && source.mapUrl) return source.mapUrl;
+  return "";
+}
+
+function orderedSources(sources: ShoppingSource[]) {
+  return [...sources].sort((a, b) => Number(b.isPreferred) - Number(a.isPreferred));
+}
+
+function ShoppingSourceChip({
+  source,
+  canEdit,
+  onEdit,
+}: {
+  source: ShoppingSource;
+  canEdit?: boolean;
+  onEdit?: () => void;
+}) {
+  const href = sourcePrimaryUrl(source);
+  const isOnline = source.sourceType === "online";
+  const label = sourceLabel(source);
+  const price = source.observedPriceCents !== null
+    ? formatMoneyCents(source.observedPriceCents, source.currency)
+    : "";
+  const className = [
+    "shopping-source-chip",
+    source.isPreferred ? "preferred" : "",
+    href ? "is-link" : "",
+  ].filter(Boolean).join(" ");
+
+  const body = (
+    <>
+      <span className="shopping-source-chip-icon" aria-hidden="true">
+        {isOnline ? "↗" : "⌖"}
+      </span>
+      <span className="shopping-source-chip-text">
+        <span className="shopping-source-chip-name">{label}</span>
+        {price && <span className="shopping-source-chip-price">{price}</span>}
+      </span>
+      {source.isPreferred && (
+        <span className="shopping-source-chip-preferred" title="Opção preferida">
+          Preferida
+        </span>
+      )}
+    </>
+  );
+
+  return (
+    <div className="shopping-source-chip-wrap">
+      {href ? (
+        <a
+          className={className}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`${isOnline ? "Abrir produto em" : "Ver mapa de"} ${label}${price ? ` · ${price}` : ""}`}
+          aria-label={`${isOnline ? "Abrir produto em" : "Ver mapa de"} ${label}${price ? `, ${price}` : ""}${source.isPreferred ? " (preferida)" : ""}`}
+        >
+          {body}
+        </a>
+      ) : (
+        <span
+          className={className}
+          title={source.isPreferred ? "Opção preferida · sem link cadastrado" : "Sem link cadastrado"}
+        >
+          {body}
+        </span>
+      )}
+      {canEdit && onEdit && (
+        <button
+          type="button"
+          className="shopping-source-edit"
+          onClick={onEdit}
+          aria-label={`Editar opção ${label}`}
+        >
+          Editar
+        </button>
+      )}
+    </div>
+  );
+}
+
+function orderedImages(images: ShoppingImage[]) {
+  return [...images].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.position - b.position);
+}
+
+function ShoppingImageLightbox({
+  images,
+  itemTitle,
+  initialIndex,
+  onClose,
+}: {
+  images: ShoppingImage[];
+  itemTitle: string;
+  initialIndex: number;
+  onClose: () => void;
+}) {
+  const titleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const viewable = useMemo(
+    () => images.filter((image) => Boolean(image.signedUrl)),
+    [images],
+  );
+  const [index, setIndex] = useState(() =>
+    Math.min(Math.max(initialIndex, 0), Math.max(viewable.length - 1, 0)),
+  );
+  const current = viewable[index] || viewable[0];
+  const hasMultiple = viewable.length > 1;
+
+  useEffect(() => {
+    const previousBody = document.body.style.overflow;
+    const previousHtml = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    closeRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousBody;
+      document.documentElement.style.overflow = previousHtml;
+    };
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (!hasMultiple) return;
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setIndex((value) => (value + 1) % viewable.length);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setIndex((value) => (value - 1 + viewable.length) % viewable.length);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasMultiple, onClose, viewable.length]);
+
+  if (!current?.signedUrl) return null;
+
+  return (
+    <div
+      className="shopping-lightbox-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="shopping-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <header className="shopping-lightbox-header">
+          <div>
+            <p className="eyebrow">REFERÊNCIA VISUAL</p>
+            <h2 id={titleId}>{itemTitle}</h2>
+            {hasMultiple && (
+              <p className="shopping-lightbox-count" aria-live="polite">
+                {index + 1} de {viewable.length}
+              </p>
+            )}
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            className="shopping-lightbox-close"
+            onClick={onClose}
+            aria-label="Fechar imagem"
+          >
+            ×
+          </button>
+        </header>
+
+        <div className="shopping-lightbox-stage">
+          {hasMultiple && (
+            <button
+              type="button"
+              className="shopping-lightbox-nav prev"
+              onClick={() => setIndex((value) => (value - 1 + viewable.length) % viewable.length)}
+              aria-label="Imagem anterior"
+            >
+              ‹
+            </button>
+          )}
+          {/* Signed private URLs are short-lived and do not benefit from Next's public image cache. */}
+          <img // eslint-disable-line @next/next/no-img-element
+            src={current.signedUrl}
+            alt={`Foto de referência de ${itemTitle}`}
+            className="shopping-lightbox-image"
+          />
+          {hasMultiple && (
+            <button
+              type="button"
+              className="shopping-lightbox-nav next"
+              onClick={() => setIndex((value) => (value + 1) % viewable.length)}
+              aria-label="Próxima imagem"
+            >
+              ›
+            </button>
+          )}
+        </div>
+
+        {hasMultiple && (
+          <div className="shopping-lightbox-thumbs" role="group" aria-label="Miniaturas">
+            {viewable.map((image, thumbIndex) => (
+              <button
+                key={image.id}
+                type="button"
+                aria-current={thumbIndex === index ? "true" : undefined}
+                className={`shopping-lightbox-thumb ${thumbIndex === index ? "active" : ""}`}
+                onClick={() => setIndex(thumbIndex)}
+                aria-label={`Ver imagem ${thumbIndex + 1}`}
+              >
+                <img src={image.signedUrl} alt="" /> {/* eslint-disable-line @next/next/no-img-element */}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <p className="shopping-lightbox-hint">
+          {hasMultiple
+            ? "Use as setas ← → · clique fora ou pressione Esc para fechar"
+            : "Clique fora ou pressione Esc para fechar"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ShoppingItemCard({
   item,
   list,
   canEdit,
   edit,
   addSource,
+  editSource,
   markPurchased,
   registerCost,
 }: {
@@ -71,24 +382,66 @@ function ShoppingItemCard({
   canEdit: boolean;
   edit: () => void;
   addSource: () => void;
+  editSource: (source: ShoppingSource) => void;
   markPurchased: () => void;
   registerCost: () => void;
 }) {
   const status = shoppingStatusMeta[item.status];
   const priority = shoppingPriorityMeta[item.priority];
-  const mainImage = item.images.find((image) => image.isPrimary) || item.images[0];
+  const images = useMemo(() => orderedImages(item.images), [item.images]);
+  const viewableImages = useMemo(
+    () => images.filter((image) => Boolean(image.signedUrl)),
+    [images],
+  );
+  const mainImage = viewableImages.find((image) => image.isPrimary) || viewableImages[0];
   const preferredSource = item.sources.find((source) => source.isPreferred) || item.sources[0];
   const purchaseBy = preferredSource?.purchaseBy;
   const purchaseDeadlinePassed = purchaseBy && purchaseBy < new Date().toISOString().slice(0, 10);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const mediaTriggerRef = useRef<HTMLButtonElement>(null);
+
+  function closeLightbox() {
+    setLightboxOpen(false);
+    requestAnimationFrame(() => mediaTriggerRef.current?.focus());
+  }
 
   return (
     <article className={`shopping-item-card ${item.status === "purchased" ? "purchased" : ""}`}>
       <div className="shopping-item-media">
-        {mainImage?.signedUrl
-          // Signed private URLs are short-lived and do not benefit from Next's public image cache.
-          ? <img src={mainImage.signedUrl} alt="" /> // eslint-disable-line @next/next/no-img-element
-          : <span aria-hidden="true">◇</span>}
+        {mainImage?.signedUrl ? (
+          <button
+            ref={mediaTriggerRef}
+            type="button"
+            className="shopping-item-media-trigger"
+            onClick={() => setLightboxOpen(true)}
+            aria-label={`Ampliar foto de ${item.title}`}
+            aria-haspopup="dialog"
+          >
+            {/* Signed private URLs are short-lived and do not benefit from Next's public image cache. */}
+            <img src={mainImage.signedUrl} alt="" /> {/* eslint-disable-line @next/next/no-img-element */}
+            <span className="shopping-item-media-zoom" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.3-4.3" />
+                <path d="M11 8v6M8 11h6" />
+              </svg>
+            </span>
+            {viewableImages.length > 1 && (
+              <span className="shopping-item-media-count">{viewableImages.length}</span>
+            )}
+          </button>
+        ) : (
+          <span aria-hidden="true">◇</span>
+        )}
       </div>
+      {lightboxOpen && mainImage?.signedUrl && (
+        <ShoppingImageLightbox
+          images={viewableImages}
+          itemTitle={item.title}
+          initialIndex={Math.max(0, viewableImages.findIndex((image) => image.id === mainImage.id))}
+          onClose={closeLightbox}
+        />
+      )}
       <div className="shopping-item-content">
         <div className="shopping-item-topline">
           <span className="shopping-list-badge">{list.title}</span>
@@ -103,7 +456,10 @@ function ShoppingItemCard({
         {item.description && <p className="shopping-item-description">{item.description}</p>}
         <div className="shopping-item-meta">
           <span><small>Quantidade</small><strong>{item.quantity.toLocaleString("pt-BR")}</strong></span>
-          <span><small>Preço-alvo</small><strong>{item.targetPriceCents === null ? "—" : money.format(item.targetPriceCents / 100)}</strong></span>
+          <span>
+            <small>Preço-alvo</small>
+            <strong>{formatMoneyCents(item.targetPriceCents, item.currency)}</strong>
+          </span>
           <span><small>Onde comprar</small><strong>{preferredSource ? sourceSummary(preferredSource) : "A definir"}</strong></span>
         </div>
         {purchaseBy && item.status !== "purchased" && (
@@ -120,23 +476,55 @@ function ShoppingItemCard({
           </div>
         )}
         {item.sources.length > 0 && (
-          <div className="shopping-sources">
-            {item.sources.map((source) => (
-              <span key={source.id}>
-                {source.sourceType === "online" ? "↗" : "⌖"} {sourceSummary(source)}
-                {source.observedPriceCents !== null && ` · ${money.format(source.observedPriceCents / 100)}`}
-              </span>
+          <div className="shopping-sources" role="list" aria-label="Opções de compra">
+            {orderedSources(item.sources).map((source) => (
+              <div key={source.id} className="shopping-source-row" role="listitem">
+                <ShoppingSourceChip
+                  source={source}
+                  canEdit={canEdit}
+                  onEdit={() => editSource(source)}
+                />
+                {source.trackingUrl && (
+                  <a
+                    className="shopping-source-tracking"
+                    href={source.trackingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Rastrear pedido em ${sourceLabel(source)}`}
+                  >
+                    Rastrear ↗
+                  </a>
+                )}
+              </div>
             ))}
           </div>
         )}
         <div className="shopping-item-actions">
-          {preferredSource?.productUrl && <a href={preferredSource.productUrl} target="_blank" rel="noopener noreferrer">Abrir loja ↗</a>}
-          {preferredSource?.mapUrl && <a href={preferredSource.mapUrl} target="_blank" rel="noopener noreferrer">Ver mapa ↗</a>}
-          {preferredSource?.trackingUrl && <a href={preferredSource.trackingUrl} target="_blank" rel="noopener noreferrer">Rastrear ↗</a>}
           {canEdit && <button type="button" onClick={addSource}>+ Opção</button>}
-          {canEdit && <button type="button" onClick={edit}>Editar</button>}
+          {canEdit && <button type="button" onClick={edit}>Editar item</button>}
           {canEdit && item.status !== "purchased" && <button type="button" className="shopping-buy-button" onClick={markPurchased}>✓ Comprei</button>}
-          {item.status === "purchased" && <button type="button" className="shopping-cost-button" onClick={registerCost}>Registrar em custos</button>}
+          {item.status === "purchased" && (
+            <button
+              type="button"
+              className="shopping-cost-button"
+              onClick={() => {
+                const itemCurrency = coerceShoppingCurrency(item.currency);
+                const sourceCurrency = preferredSource
+                  ? coerceShoppingCurrency(preferredSource.currency)
+                  : itemCurrency;
+                const hasUsd = itemCurrency === "USD" || sourceCurrency === "USD";
+                if (hasUsd) {
+                  const confirmed = window.confirm(
+                    "Este item tem valores em dólar (US$). O cadastro de custos da viagem é em reais (R$).\n\nInforme o valor em BRL no formulário de custos — não copie o número em dólar como se fosse real.\n\nContinuar?",
+                  );
+                  if (!confirmed) return;
+                }
+                registerCost();
+              }}
+            >
+              Registrar em custos
+            </button>
+          )}
         </div>
       </div>
     </article>
@@ -218,20 +606,34 @@ export function ShoppingView({
 
   return (
     <section className="content-view shopping-view">
-      <div className="shopping-trip-control">
-        <label>
-          <span>VIAGEM DA LISTA</span>
-          <select
-            value={activeTrip.id}
-            onChange={(event) => {
-              setSelectedTripId(event.target.value);
-              setSelectedListId("all");
-            }}
-          >
-            {trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.title}</option>)}
-          </select>
-        </label>
-        <p>{activeTrip.destination} · {activeTrip.dates}</p>
+      <div className="trip-selector-pills-bar" role="tablist" aria-label="Viagem da lista de compras">
+        {trips.map((trip) => {
+          const isSelected = activeTrip.id === trip.id;
+          const itemCount = lists
+            .filter((list) => list.tripId === trip.id)
+            .reduce((sum, list) => sum + list.items.length, 0);
+          return (
+            <button
+              key={trip.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              className={`trip-chip ${isSelected ? "active" : ""}`}
+              onClick={() => {
+                setSelectedTripId(trip.id);
+                setSelectedListId("all");
+              }}
+            >
+              <div className="trip-chip-content">
+                <span className="trip-chip-title">{trip.title}</span>
+                <small className="trip-chip-meta">
+                  {trip.destination} · {trip.dates}
+                </small>
+              </div>
+              <span className="trip-chip-badge">{itemCount}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="shopping-summary">
@@ -301,6 +703,7 @@ export function ShoppingView({
               canEdit={list.canEdit}
               edit={() => openDialog({ kind: "item", trip: activeTrip, list, item })}
               addSource={() => openDialog({ kind: "source", trip: activeTrip, list, item })}
+              editSource={(source) => openDialog({ kind: "source", trip: activeTrip, list, item, source })}
               markPurchased={() => markPurchased(item)}
               registerCost={() => registerCost(activeTrip.id)}
             />
@@ -316,9 +719,11 @@ export function ShoppingView({
 function SourceFields({
   sourceType,
   initial,
+  currency,
 }: {
   sourceType: ShoppingSourceType;
   initial?: ShoppingSource;
+  currency: ShoppingCurrency;
 }) {
   const purchaseBy = calculatePurchaseBy(
     initial?.deliverBy || "",
@@ -331,7 +736,12 @@ function SourceFields({
       <legend>{sourceType === "online" ? "Compra e entrega online" : "Loja física"}</legend>
       <div className="form-grid">
         <label>Loja<input name="storeName" defaultValue={initial?.storeName} placeholder="Amazon, Best Buy, outlet…" /></label>
-        <label>Preço observado<input name="observedPrice" defaultValue={centsToInputValue(initial?.observedPriceCents)} inputMode="decimal" placeholder="0,00" /></label>
+        <PriceInput
+          label="Preço observado"
+          name="observedPrice"
+          defaultCents={initial?.observedPriceCents}
+          currency={currency}
+        />
       </div>
       {sourceType === "online" ? (
         <>
@@ -383,7 +793,11 @@ function SourceFields({
   );
 }
 
-function formSource(form: FormData, sourceType: ShoppingSourceType): Omit<ShoppingSource, "id" | "itemId" | "purchaseBy"> {
+function formSource(
+  form: FormData,
+  sourceType: ShoppingSourceType,
+  currency: ShoppingCurrency,
+): Omit<ShoppingSource, "id" | "itemId" | "purchaseBy"> {
   const nullableNumber = (name: string) => {
     const value = String(form.get(name) || "");
     return value === "" ? null : Number(value);
@@ -399,7 +813,7 @@ function formSource(form: FormData, sourceType: ShoppingSourceType): Omit<Shoppi
     mapUrl: sourceType === "physical" ? String(form.get("mapUrl") || "").trim() : "",
     openingHours: sourceType === "physical" ? String(form.get("openingHours") || "").trim() : "",
     observedPriceCents: parseMoneyToCents(String(form.get("observedPrice") || "")),
-    currency: "BRL",
+    currency: normalizeShoppingCurrency(currency),
     availability: sourceType === "physical" ? String(form.get("availability") || "").trim() : "",
     visitOn: sourceType === "physical" ? String(form.get("visitOn") || "") : "",
     deliveryDestination: sourceType === "online" ? String(form.get("deliveryDestination") || "").trim() : "",
@@ -420,6 +834,7 @@ export function ShoppingDialog({
   trips,
   lists,
   close,
+  openDialog,
   saveList,
   saveItem,
   saveSource,
@@ -428,22 +843,44 @@ export function ShoppingDialog({
   trips: ShoppingTrip[];
   lists: ShoppingList[];
   close: () => void;
+  openDialog: (next: ShoppingDialogState) => void;
   saveList: (tripId: string, title: string, notes: string) => Promise<void>;
   saveItem: (draft: ShoppingItemDraft, item?: ShoppingItem) => Promise<void>;
-  saveSource: (item: ShoppingItem, source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">) => Promise<void>;
+  saveSource: (
+    item: ShoppingItem,
+    source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">,
+    editingSource?: ShoppingSource,
+  ) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [sourceType, setSourceType] = useState<ShoppingSourceType>(
-    dialog.kind === "item" ? dialog.item?.sources[0]?.sourceType || "online" : "online",
-  );
+  const editingSource = dialog.kind === "source" ? dialog.source : undefined;
   const item = dialog.kind === "item" ? dialog.item : undefined;
+  const isEditingItem = dialog.kind === "item" && Boolean(item);
+  const isCreatingItem = dialog.kind === "item" && !item;
+
+  const [sourceType, setSourceType] = useState<ShoppingSourceType>(() => {
+    if (dialog.kind === "source") return dialog.source?.sourceType || "online";
+    if (dialog.kind === "item" && !dialog.item) return "online";
+    return "online";
+  });
+
+  const [formCurrency, setFormCurrency] = useState<ShoppingCurrency>(() => {
+    if (dialog.kind === "source") {
+      return normalizeShoppingCurrency(dialog.source?.currency || dialog.item.currency);
+    }
+    if (dialog.kind === "item") {
+      return normalizeShoppingCurrency(dialog.item?.currency || "BRL");
+    }
+    return "BRL";
+  });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
     const form = new FormData(event.currentTarget);
+    const currency = normalizeShoppingCurrency(String(form.get("formCurrency") || formCurrency));
     try {
       if (dialog.kind === "list") {
         await saveList(
@@ -452,7 +889,10 @@ export function ShoppingDialog({
           String(form.get("notes") || "").trim(),
         );
       } else if (dialog.kind === "source") {
-        await saveSource(dialog.item, formSource(form, sourceType));
+        const source = formSource(form, sourceType, currency);
+        const currencyError = validateShoppingSourceCurrency(source.currency);
+        if (currencyError) throw new Error(currencyError);
+        await saveSource(dialog.item, source, editingSource);
       } else {
         const status = String(form.get("status") || "idea") as ShoppingStatus;
         const draft: ShoppingItemDraft = {
@@ -471,13 +911,13 @@ export function ShoppingDialog({
           recipient: String(form.get("recipient") || "").trim(),
           targetPriceCents: parseMoneyToCents(String(form.get("targetPrice") || "")),
           actualPriceCents: parseMoneyToCents(String(form.get("actualPrice") || "")),
-          currency: "BRL",
+          currency,
           practicalNotes: String(form.get("practicalNotes") || "").trim(),
-          source: formSource(form, sourceType),
+          source: isCreatingItem ? formSource(form, sourceType, currency) : undefined,
           imageFiles: Array.from(form.getAll("images")).filter((value): value is File => value instanceof File && value.size > 0),
           legibilityMode: form.get("legibilityMode") === "on",
         };
-        const validationError = validateShoppingDraft(draft);
+        const validationError = validateShoppingDraft(draft, { requireSource: isCreatingItem });
         if (validationError) throw new Error(validationError);
         await saveItem(draft, item);
       }
@@ -492,8 +932,16 @@ export function ShoppingDialog({
   const title = dialog.kind === "list"
     ? "Nova lista de compras"
     : dialog.kind === "source"
-      ? `Nova opção para ${dialog.item.title}`
+      ? editingSource
+        ? `Editar opção · ${dialog.item.title}`
+        : `Nova opção · ${dialog.item.title}`
       : item ? "Editar item" : "Novo item";
+
+  const currencyHelp = dialog.kind === "source"
+    ? "A moeda vale para o preço observado desta opção de compra."
+    : isEditingItem
+      ? "A moeda vale para preço-alvo e preço pago deste item. Opções de loja se editam separadamente."
+      : "A moeda vale para todos os preços deste cadastro (item e primeira opção de loja).";
 
   return (
     <div className="modal-backdrop" role="presentation">
@@ -520,6 +968,19 @@ export function ShoppingDialog({
               </>
             ) : (
               <>
+                <div className="shopping-form-currency-bar">
+                  <div>
+                    <strong>Moeda deste cadastro</strong>
+                    <p>{currencyHelp}</p>
+                  </div>
+                  <CurrencyToggle
+                    name="formCurrency"
+                    value={formCurrency}
+                    onChange={setFormCurrency}
+                    ariaLabel="Moeda deste cadastro"
+                  />
+                </div>
+
                 {dialog.kind === "item" && (
                   <>
                     <label>Lista
@@ -550,17 +1011,85 @@ export function ShoppingDialog({
                       <label>Para quem<input name="recipient" defaultValue={item?.recipient} /></label>
                     </div>
                     <div className="form-grid">
-                      <label>Preço-alvo<input name="targetPrice" inputMode="decimal" defaultValue={centsToInputValue(item?.targetPriceCents)} placeholder="0,00" /></label>
-                      <label>Preço pago<input name="actualPrice" inputMode="decimal" defaultValue={centsToInputValue(item?.actualPriceCents)} placeholder="0,00" /></label>
+                      <PriceInput label="Preço-alvo" name="targetPrice" defaultCents={item?.targetPriceCents} currency={formCurrency} />
+                      <PriceInput label="Preço pago" name="actualPrice" defaultCents={item?.actualPriceCents} currency={formCurrency} />
                     </div>
                     <label>Notas práticas<textarea name="practicalNotes" defaultValue={item?.practicalNotes} rows={3} placeholder="Voltagem, garantia, peso na mala, alfândega…" /></label>
+
+                    {isEditingItem && item && (
+                      <div className="shopping-edit-sources-panel">
+                        <div className="shopping-edit-sources-header">
+                          <strong>Opções de compra</strong>
+                          <span>
+                            {item.sources.length === 0
+                              ? "Nenhuma ainda"
+                              : `${item.sources.length} cadastrada${item.sources.length === 1 ? "" : "s"}`}
+                          </span>
+                        </div>
+                        {item.sources.length === 0 ? (
+                          <p className="field-help">
+                            Salve o item e use <strong>+ Opção</strong> no card para cadastrar a primeira loja.
+                          </p>
+                        ) : (
+                          <ul className="shopping-edit-sources-list">
+                            {orderedSources(item.sources).map((source) => (
+                              <li key={source.id}>
+                                <span>
+                                  {source.sourceType === "online" ? "↗" : "⌖"}{" "}
+                                  {sourceLabel(source)}
+                                  {source.observedPriceCents !== null && (
+                                    <> · {formatMoneyCents(source.observedPriceCents, source.currency)}</>
+                                  )}
+                                  {source.isPreferred && <em>Preferida</em>}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="shopping-source-edit"
+                                  onClick={() => openDialog({
+                                    kind: "source",
+                                    trip: dialog.trip,
+                                    list: dialog.list,
+                                    item,
+                                    source,
+                                  })}
+                                >
+                                  Editar
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <button
+                          type="button"
+                          className="secondary-button shopping-add-source-inline"
+                          onClick={() => openDialog({
+                            kind: "source",
+                            trip: dialog.trip,
+                            list: dialog.list,
+                            item,
+                          })}
+                        >
+                          + Nova opção de compra
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
-                <div className="shopping-source-toggle">
-                  <button type="button" className={sourceType === "online" ? "active" : ""} onClick={() => setSourceType("online")}>↗ Online</button>
-                  <button type="button" className={sourceType === "physical" ? "active" : ""} onClick={() => setSourceType("physical")}>⌖ Loja física</button>
-                </div>
-                <SourceFields sourceType={sourceType} initial={dialog.kind === "item" ? item?.sources[0] : undefined} />
+
+                {(isCreatingItem || dialog.kind === "source") && (
+                  <>
+                    <div className="shopping-source-toggle">
+                      <button type="button" className={sourceType === "online" ? "active" : ""} onClick={() => setSourceType("online")}>↗ Online</button>
+                      <button type="button" className={sourceType === "physical" ? "active" : ""} onClick={() => setSourceType("physical")}>⌖ Loja física</button>
+                    </div>
+                    <SourceFields
+                      sourceType={sourceType}
+                      initial={dialog.kind === "source" ? editingSource : undefined}
+                      currency={formCurrency}
+                    />
+                  </>
+                )}
+
                 {dialog.kind === "item" && (
                   <fieldset>
                     <legend>Fotos de referência</legend>

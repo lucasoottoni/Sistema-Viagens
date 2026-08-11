@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { DateField } from "@/lib/date-field";
 import { SelectField } from "@/lib/select-field";
+import { TimeField } from "@/lib/time-field";
 import { daysBetween, formatLongDate, formatShortDate } from "@/lib/dates";
 import { explainAppError } from "@/lib/validation";
 import {
@@ -77,19 +78,30 @@ function ItineraryItemCard({
   const category = itineraryCategoryMeta[item.category];
   const status = itineraryStatusMeta[item.status];
   const hasLocation = Boolean(item.locationName || item.address);
+  const timeLabel = item.plannedTime ? item.plannedTime.slice(0, 5) : "";
+  const hasActions = Boolean(item.mapUrl || item.externalUrl || canEdit);
 
   return (
-    <article className="itinerary-item-card">
-      <span className={`itinerary-item-icon ${category.tone}`} aria-hidden="true">{category.icon}</span>
-      <div className="itinerary-item-content">
-        <div className="itinerary-item-topline">
-          <span className={`itinerary-category-label ${category.tone}`}>{category.label}</span>
+    <article className={`itinerary-item-card tone-${category.tone}`}>
+      <span className={`itinerary-item-icon ${category.tone}`} aria-hidden="true">
+        {category.icon}
+      </span>
+      <div className="itinerary-item-body">
+        {/* Primary: title + time */}
+        <div className="itinerary-item-primary">
+          <h4 className="itinerary-item-title">{item.title}</h4>
+          {timeLabel ? (
+            <div className="itinerary-item-time" title="Horário planejado">
+              <time dateTime={item.plannedTime}>{timeLabel}</time>
+            </div>
+          ) : null}
+        </div>
+        {/* Secondary: category + status on one quiet row */}
+        <div className="itinerary-item-meta">
+          <span className={`itinerary-cat-chip ${category.tone}`}>{category.label}</span>
           <span className={`itinerary-status ${status.tone}`}>{status.label}</span>
         </div>
-        <div className="itinerary-item-heading">
-          <h4>{item.title}</h4>
-          {item.plannedTime && <time>{item.plannedTime.slice(0, 5)}</time>}
-        </div>
+        {/* Tertiary: location / details */}
         {hasLocation && (
           <p className="itinerary-location">
             <span aria-hidden="true">⌖</span>
@@ -97,11 +109,24 @@ function ItineraryItemCard({
           </p>
         )}
         {item.details && <p className="itinerary-item-details">{item.details}</p>}
-        {(item.mapUrl || item.externalUrl || canEdit) && (
+        {/* Actions stay reachable but stay on a compact inline row */}
+        {hasActions && (
           <div className="itinerary-item-actions">
-            {item.mapUrl && <a href={item.mapUrl} target="_blank" rel="noopener noreferrer">Ver no mapa ↗</a>}
-            {item.externalUrl && <a href={item.externalUrl} target="_blank" rel="noopener noreferrer">Abrir link ↗</a>}
-            {canEdit && <button type="button" onClick={onEdit}>Editar</button>}
+            {item.mapUrl && (
+              <a className="itinerary-action-chip" href={item.mapUrl} target="_blank" rel="noopener noreferrer">
+                Ver no mapa ↗
+              </a>
+            )}
+            {item.externalUrl && (
+              <a className="itinerary-action-chip" href={item.externalUrl} target="_blank" rel="noopener noreferrer">
+                Abrir link ↗
+              </a>
+            )}
+            {canEdit && (
+              <button type="button" className="itinerary-action-edit" onClick={onEdit}>
+                Editar
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -332,10 +357,12 @@ export function ItineraryView({
                     <div className="itinerary-days">
                       {Object.entries(grouped).map(([dateOnly, items]) => (
                         <section className="itinerary-day" key={dateOnly || "undated"}>
-                          <header>
+                          <header className="itinerary-day-header">
                             <span className="itinerary-day-dot" aria-hidden="true" />
-                            <h4>{itemDayLabel(dateOnly)}</h4>
-                            <span>{items.length} {items.length === 1 ? "parada" : "paradas"}</span>
+                            <h4 className="itinerary-day-title">{itemDayLabel(dateOnly)}</h4>
+                            <span className="itinerary-day-count">
+                              {items.length} {items.length === 1 ? "parada" : "paradas"}
+                            </span>
                           </header>
                           <div className="itinerary-day-items">
                             {items.map((item) => (
@@ -634,10 +661,10 @@ export function ItineraryDialog({
                   <h3>O que fazer em {dialog.stop.cityName}</h3>
                   <p>Organize a ideia agora e complete os detalhes quando quiser.</p>
                 </header>
-                <label className="field">
-                  <span className="field-label">Categoria</span>
+                <div className="field">
+                  <span className="field-label" id="itinerary-item-category-label">Categoria</span>
                   <SelectField value={category} onChange={(next) => setCategory(next as ItineraryItemCategory)} options={categoryOptions} aria-label="Categoria do item" />
-                </label>
+                </div>
                 <label className="field">
                   <span className="field-label">Nome</span>
                   <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={category === "restaurant" ? "Ex.: Franklin Barbecue" : category === "shop" ? "Ex.: The Domain" : "Ex.: Museu de Arte"} maxLength={160} autoFocus required />
@@ -650,15 +677,21 @@ export function ItineraryDialog({
                       if (!next) setPlannedTime("");
                     }} min={dialog.stop.startsOn} max={dialog.stop.endsOn} allowClear aria-label="Data planejada" />
                   </div>
-                  <label className="field">
+                  <div className="field">
                     <span className="field-label">Horário (opcional)</span>
-                    <input className="field-control" type="time" value={plannedTime} onChange={(event) => setPlannedTime(event.target.value)} disabled={!plannedOn} />
-                  </label>
+                    <TimeField
+                      value={plannedTime}
+                      onChange={setPlannedTime}
+                      disabled={!plannedOn}
+                      aria-label="Horário planejado"
+                      placeholder={plannedOn ? "Escolher horário" : "Defina a data primeiro"}
+                    />
+                  </div>
                 </div>
-                <label className="field">
-                  <span className="field-label">Status</span>
+                <div className="field">
+                  <span className="field-label" id="itinerary-item-status-label">Status</span>
                   <SelectField value={status} onChange={(next) => setStatus(next as ItineraryItemStatus)} options={statusOptions} aria-label="Status do item" />
-                </label>
+                </div>
               </section>
 
               <section className="form-section">

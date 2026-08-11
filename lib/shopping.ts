@@ -1,6 +1,13 @@
+import {
+  isShoppingCurrency,
+  normalizeShoppingCurrency,
+  type ShoppingCurrency,
+} from "./money.ts";
+
 export type ShoppingStatus = "idea" | "researching" | "ready" | "purchased" | "skipped";
 export type ShoppingPriority = "low" | "medium" | "high" | "essential";
 export type ShoppingSourceType = "online" | "physical";
+export type { ShoppingCurrency };
 
 export type ShoppingSource = {
   id: string;
@@ -14,7 +21,7 @@ export type ShoppingSource = {
   mapUrl: string;
   openingHours: string;
   observedPriceCents: number | null;
-  currency: string;
+  currency: ShoppingCurrency;
   availability: string;
   visitOn: string;
   deliveryDestination: string;
@@ -61,7 +68,7 @@ export type ShoppingItem = {
   recipient: string;
   targetPriceCents: number | null;
   actualPriceCents: number | null;
-  currency: string;
+  currency: ShoppingCurrency;
   practicalNotes: string;
   purchasedAt: string | null;
   position: number;
@@ -96,9 +103,10 @@ export type ShoppingItemDraft = {
   recipient: string;
   targetPriceCents: number | null;
   actualPriceCents: number | null;
-  currency: string;
+  currency: ShoppingCurrency;
   practicalNotes: string;
-  source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">;
+  /** Present when creating an item (first option). Omitted when editing item fields only. */
+  source?: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">;
   imageFiles: File[];
   legibilityMode: boolean;
 };
@@ -141,30 +149,60 @@ export function calculatePurchaseBy(
   return date.toISOString().slice(0, 10);
 }
 
-export function validateShoppingDraft(draft: ShoppingItemDraft) {
+export function validateShoppingSourcePayload(
+  source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">,
+) {
+  if (!isShoppingCurrency(source.currency)) {
+    return "Moeda inválida. Use Real (R$) ou Dólar (US$).";
+  }
+  const urls = [
+    ["Link do produto", source.productUrl],
+    ["Google Maps", source.mapUrl],
+    ["Rastreamento", source.trackingUrl],
+  ];
+  for (const [label, value] of urls) {
+    if (value && !/^https?:\/\//i.test(value)) return `${label}: use um endereço iniciado por http:// ou https://.`;
+  }
+  if (
+    source.sourceType === "online"
+    && source.acceptanceFrom
+    && source.deliverBy
+    && source.deliverBy < source.acceptanceFrom
+  ) {
+    return "A data limite de entrega não pode ser anterior ao início do recebimento.";
+  }
+  return null;
+}
+
+export function validateShoppingDraft(draft: ShoppingItemDraft, options?: { requireSource?: boolean }) {
   if (!draft.listId) return "Escolha uma lista.";
   if (draft.title.trim().length < 2) return "Informe um item com pelo menos 2 caracteres.";
   if (draft.title.trim().length > 180) return "O nome do item deve ter no máximo 180 caracteres.";
   if (draft.quantity <= 0) return "A quantidade deve ser maior que zero.";
   if (draft.description.length > 4000) return "A descrição deve ter no máximo 4.000 caracteres.";
   if (draft.imageFiles.length > 5) return "Anexe no máximo 5 imagens por item.";
-  const urls = [
-    ["Link do produto", draft.source.productUrl],
-    ["Google Maps", draft.source.mapUrl],
-    ["Rastreamento", draft.source.trackingUrl],
-  ];
-  for (const [label, value] of urls) {
-    if (value && !/^https?:\/\//i.test(value)) return `${label}: use um endereço iniciado por http:// ou https://.`;
+  if (!isShoppingCurrency(draft.currency)) {
+    return "Moeda do item inválida. Use Real (R$) ou Dólar (US$).";
   }
-  if (
-    draft.source.sourceType === "online"
-    && draft.source.acceptanceFrom
-    && draft.source.deliverBy
-    && draft.source.deliverBy < draft.source.acceptanceFrom
-  ) {
-    return "A data limite de entrega não pode ser anterior ao início do recebimento.";
+  const requireSource = options?.requireSource ?? true;
+  if (requireSource && !draft.source) return "Informe ao menos uma opção de compra.";
+  if (draft.source) {
+    const sourceError = validateShoppingSourcePayload(draft.source);
+    if (sourceError) return sourceError;
   }
   return null;
+}
+
+export function validateShoppingSourceCurrency(currency: string) {
+  if (!isShoppingCurrency(currency)) {
+    return "Moeda inválida. Use Real (R$) ou Dólar (US$).";
+  }
+  return null;
+}
+
+/** Normalize currency codes loaded from the database (legacy/unknown → BRL). */
+export function coerceShoppingCurrency(value: string | null | undefined): ShoppingCurrency {
+  return normalizeShoppingCurrency(value);
 }
 
 export async function compressShoppingImage(file: File, legibilityMode = false) {

@@ -5,6 +5,10 @@ import {
   calculatePurchaseBy,
   validateShoppingDraft,
 } from "../lib/shopping.ts";
+import {
+  formatMoneyCents,
+  normalizeShoppingCurrency,
+} from "../lib/money.ts";
 
 function validDraft() {
   return {
@@ -73,6 +77,44 @@ test("validates shopping links, delivery windows and image limits", () => {
   const tooManyImages = validDraft();
   tooManyImages.imageFiles = Array.from({ length: 6 }, () => ({}));
   assert.match(validateShoppingDraft(tooManyImages), /5 imagens/i);
+});
+
+test("accepts BRL and USD on shopping drafts and rejects unknown currencies", () => {
+  const usdDraft = validDraft();
+  usdDraft.currency = "USD";
+  usdDraft.source.currency = "USD";
+  usdDraft.targetPriceCents = 4599;
+  usdDraft.source.observedPriceCents = 3999;
+  assert.equal(validateShoppingDraft(usdDraft), null);
+
+  const mixedDraft = validDraft();
+  mixedDraft.currency = "USD";
+  mixedDraft.source.currency = "BRL";
+  assert.equal(validateShoppingDraft(mixedDraft), null);
+
+  const invalidItemCurrency = validDraft();
+  invalidItemCurrency.currency = "EUR";
+  assert.match(validateShoppingDraft(invalidItemCurrency), /moeda/i);
+
+  const invalidSourceCurrency = validDraft();
+  invalidSourceCurrency.source.currency = "JPY";
+  assert.match(validateShoppingDraft(invalidSourceCurrency), /moeda/i);
+});
+
+test("allows item edit drafts without a source payload", () => {
+  const editOnly = validDraft();
+  delete editOnly.source;
+  assert.equal(validateShoppingDraft(editOnly, { requireSource: false }), null);
+  assert.match(validateShoppingDraft(editOnly, { requireSource: true }), /opção de compra/i);
+});
+
+test("formats shopping money in BRL and USD and normalizes currency codes", () => {
+  assert.equal(normalizeShoppingCurrency("usd"), "USD");
+  assert.equal(normalizeShoppingCurrency("BRL"), "BRL");
+  assert.equal(normalizeShoppingCurrency("eur"), "BRL");
+  assert.match(formatMoneyCents(2795, "BRL"), /27,95/);
+  assert.match(formatMoneyCents(2795, "USD"), /27,95/);
+  assert.equal(formatMoneyCents(null, "USD"), "—");
 });
 
 test("keeps shopping data and private images protected by trip membership", async () => {

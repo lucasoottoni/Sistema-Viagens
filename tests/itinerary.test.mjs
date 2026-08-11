@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   compareItineraryItems,
@@ -85,4 +86,62 @@ test("orders cities and itinerary items chronologically with ideas last", () => 
     [...items].sort(compareItineraryItems).map((item) => item.id),
     ["first", "early", "late", "undated"],
   );
+});
+
+test("day-item card keeps scan hierarchy and real field wiring in shipped markup", async () => {
+  const [itinerarySrc, cssSrc] = await Promise.all([
+    readFile(new URL("../app/itinerary.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+
+  // Extract the shipped ItineraryItemCard component body (not a test double).
+  const cardMatch = itinerarySrc.match(
+    /function ItineraryItemCard\([\s\S]*?\n\}\n\nexport function ItineraryView/,
+  );
+  assert.ok(cardMatch, "ItineraryItemCard must exist in app/itinerary.tsx");
+  const card = cardMatch[0];
+
+  // Real item fields still drive the card.
+  assert.match(card, /item\.title/);
+  assert.match(card, /item\.plannedTime/);
+  assert.match(card, /item\.locationName/);
+  assert.match(card, /item\.address/);
+  assert.match(card, /item\.details/);
+  assert.match(card, /item\.mapUrl/);
+  assert.match(card, /item\.externalUrl/);
+  assert.match(card, /category\.label/);
+  assert.match(card, /status\.label/);
+  assert.match(card, /canEdit/);
+  assert.match(card, /Ver no mapa/);
+  assert.match(card, /Abrir link/);
+  assert.match(card, /Editar/);
+
+  // Hierarchy: primary title/time appears before secondary category/status chips.
+  const titleIdx = card.indexOf("itinerary-item-title");
+  const primaryIdx = card.indexOf("itinerary-item-primary");
+  const timeIdx = card.indexOf("itinerary-item-time");
+  const metaIdx = card.indexOf("itinerary-item-meta");
+  const catIdx = card.indexOf("itinerary-cat-chip");
+  const locationIdx = card.indexOf("itinerary-location");
+  const detailsIdx = card.indexOf("itinerary-item-details");
+  assert.ok(primaryIdx > 0 && titleIdx > primaryIdx, "title lives inside primary row");
+  assert.ok(timeIdx > primaryIdx && timeIdx < metaIdx, "time is primary, before meta chips");
+  assert.ok(catIdx > metaIdx, "category chip is secondary after title/time");
+  assert.ok(locationIdx > metaIdx, "location is tertiary after meta");
+  assert.ok(detailsIdx > locationIdx, "details follow location");
+
+  // Day grouping still builds from plannedOn and maps each item through the card.
+  assert.match(itinerarySrc, /const key = item\.plannedOn \|\| ""/);
+  assert.match(itinerarySrc, /className="itinerary-day"/);
+  assert.match(itinerarySrc, /className="itinerary-day-header"/);
+  assert.match(itinerarySrc, /<ItineraryItemCard[\s\S]*?item=\{item\}/);
+
+  // Styles enforce hierarchy + compact row density (shipped CSS, not a mock).
+  assert.match(cssSrc, /\.itinerary-item-title\s*\{[^}]*font-weight:\s*700/s);
+  assert.match(cssSrc, /\.itinerary-item-time\s*\{[^}]*background:\s*var\(--forest\)/s);
+  assert.match(cssSrc, /\.itinerary-days\s*\{[^}]*background:/s);
+  assert.match(cssSrc, /\.itinerary-item-card\s*\{[^}]*border-left:\s*3px solid var\(--item-bar\)/s);
+  assert.match(cssSrc, /\.itinerary-cat-chip\s*\{[^}]*font-size:\s*9px/s);
+  assert.match(cssSrc, /\.itinerary-item-card\s*\{[^}]*padding:\s*8px 10px/s);
+  assert.match(cssSrc, /\.itinerary-day-items\s*\{[^}]*gap:\s*6px/s);
 });
