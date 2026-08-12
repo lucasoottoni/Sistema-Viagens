@@ -1,3 +1,4 @@
+import { eachDateOnly } from "./dates.ts";
 import { validateExternalUrl } from "./validation.ts";
 
 export type ItineraryItemCategory =
@@ -165,7 +166,10 @@ export function compareItineraryStops(a: ItineraryStop, b: ItineraryStop) {
   );
 }
 
-export function compareItineraryItems(a: ItineraryItem, b: ItineraryItem) {
+export function compareItineraryItems(
+  a: Pick<ItineraryItem, "id" | "title" | "plannedOn" | "plannedTime" | "position">,
+  b: Pick<ItineraryItem, "id" | "title" | "plannedOn" | "plannedTime" | "position">,
+) {
   const aDate = a.plannedOn || "9999-12-31";
   const bDate = b.plannedOn || "9999-12-31";
   return (
@@ -175,4 +179,74 @@ export function compareItineraryItems(a: ItineraryItem, b: ItineraryItem) {
     || a.title.localeCompare(b.title, "pt-BR")
     || a.id.localeCompare(b.id)
   );
+}
+
+const COUNTRY_SUFFIX =
+  /,\s*(Estados Unidos|United States|USA|U\.S\.A\.|Brasil|Brazil|Portugal|México|Mexico|Canadá|Canada|Argentina|Chile|Espanha|Spain|França|France|Itália|Italy|Reino Unido|United Kingdom|UK)\s*$/i;
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Compact location line: drop repeated title, country and trailing city. */
+export function formatItineraryLocation(
+  item: Pick<ItineraryItem, "title" | "locationName" | "address">,
+  cityName = "",
+) {
+  const title = item.title.trim();
+  const locationName = item.locationName.trim();
+  const nameIsRedundant = Boolean(
+    locationName
+    && title
+    && locationName.localeCompare(title, "pt-BR", { sensitivity: "accent" }) === 0,
+  );
+
+  let address = item.address.trim().replace(COUNTRY_SUFFIX, "").trim();
+  if (cityName) {
+    address = address.replace(new RegExp(`,\\s*${escapeRegExp(cityName)}\\b.*$`, "i"), "").trim();
+  }
+  if (title) {
+    address = address.replace(new RegExp(`^${escapeRegExp(title)}\\s*[-–—:]\\s*`, "i"), "").trim();
+  }
+
+  return [nameIsRedundant ? "" : locationName, address].filter(Boolean).join(" · ");
+}
+
+export type StopScheduleDay<T extends Pick<ItineraryItem, "plannedOn">> = {
+  dateOnly: string;
+  items: T[];
+};
+
+export function groupStopSchedule<
+  T extends Pick<ItineraryItem, "id" | "title" | "plannedOn" | "plannedTime" | "position">,
+>(stop: Pick<ItineraryStop, "startsOn" | "endsOn"> & { items: T[] }) {
+  const itemsByDay = new Map<string, T[]>();
+  const undated: T[] = [];
+  for (const item of [...stop.items].sort(compareItineraryItems)) {
+    if (!item.plannedOn) {
+      undated.push(item);
+      continue;
+    }
+    const bucket = itemsByDay.get(item.plannedOn) || [];
+    bucket.push(item);
+    itemsByDay.set(item.plannedOn, bucket);
+  }
+
+  const days: StopScheduleDay<T>[] = eachDateOnly(stop.startsOn, stop.endsOn).map((dateOnly) => ({
+    dateOnly,
+    items: itemsByDay.get(dateOnly) || [],
+  }));
+  for (const [dateOnly, items] of itemsByDay) {
+    if (!days.some((day) => day.dateOnly === dateOnly)) {
+      days.push({ dateOnly, items });
+    }
+  }
+  days.sort((left, right) => left.dateOnly.localeCompare(right.dateOnly));
+  return { days, undated };
+}
+
+export function stopItemCounts(items: Pick<ItineraryItem, "plannedOn">[]) {
+  const scheduled = items.filter((item) => Boolean(item.plannedOn)).length;
+  const ideas = items.length - scheduled;
+  return { scheduled, ideas };
 }

@@ -4,10 +4,14 @@ import test from "node:test";
 import {
   compareItineraryItems,
   compareItineraryStops,
+  formatItineraryLocation,
+  groupStopSchedule,
   inferItineraryCityName,
+  stopItemCounts,
   validateItineraryItem,
   validateItineraryStop,
 } from "../lib/itinerary.ts";
+import { eachDateOnly } from "../lib/dates.ts";
 
 const trip = {
   startsOn: "2026-11-02",
@@ -88,6 +92,57 @@ test("orders cities and itinerary items chronologically with ideas last", () => 
   );
 });
 
+test("lists every date in a city stay, including empty days", () => {
+  assert.deepEqual(eachDateOnly("2026-11-02", "2026-11-03"), ["2026-11-02", "2026-11-03"]);
+  assert.deepEqual(eachDateOnly("2026-11-02", "2026-11-02"), ["2026-11-02"]);
+  assert.deepEqual(eachDateOnly("2026-11-03", "2026-11-02"), []);
+
+  const schedule = groupStopSchedule({
+    startsOn: "2026-11-02",
+    endsOn: "2026-11-03",
+    items: [
+      { id: "a", title: "TJ MAXX", plannedOn: "2026-11-02", plannedTime: "14:30", position: 0 },
+      { id: "idea", title: "Franklin", plannedOn: "", plannedTime: "", position: 0 },
+    ],
+  });
+  assert.deepEqual(schedule.days.map((day) => [day.dateOnly, day.items.map((item) => item.id)]), [
+    ["2026-11-02", ["a"]],
+    ["2026-11-03", []],
+  ]);
+  assert.deepEqual(schedule.undated.map((item) => item.id), ["idea"]);
+  assert.deepEqual(stopItemCounts(schedule.days.flatMap((day) => day.items).concat(schedule.undated)), {
+    scheduled: 1,
+    ideas: 1,
+  });
+});
+
+test("compacts location lines by dropping repeated title, city and country", () => {
+  assert.equal(
+    formatItineraryLocation({
+      title: "TJ MAXX",
+      locationName: "TJ MAXX",
+      address: "TJ MAXX - 5400 Brodie Ln, Austin, TX 78745, Estados Unidos",
+    }, "Austin"),
+    "5400 Brodie Ln",
+  );
+  assert.equal(
+    formatItineraryLocation({
+      title: "Franklin Barbecue",
+      locationName: "East Austin",
+      address: "900 E 11th St",
+    }, "Austin"),
+    "East Austin · 900 E 11th St",
+  );
+  assert.equal(
+    formatItineraryLocation({
+      title: "Tanger Outlets San Marcos",
+      locationName: "Tanger Outlets San Marcos",
+      address: "",
+    }, "Austin"),
+    "",
+  );
+});
+
 test("day-item card keeps scan hierarchy and real field wiring in shipped markup", async () => {
   const [itinerarySrc, cssSrc] = await Promise.all([
     readFile(new URL("../app/itinerary.tsx", import.meta.url), "utf8"),
@@ -104,8 +159,7 @@ test("day-item card keeps scan hierarchy and real field wiring in shipped markup
   // Real item fields still drive the card.
   assert.match(card, /item\.title/);
   assert.match(card, /item\.plannedTime/);
-  assert.match(card, /item\.locationName/);
-  assert.match(card, /item\.address/);
+  assert.match(card, /formatItineraryLocation\(item, cityName\)/);
   assert.match(card, /item\.details/);
   assert.match(card, /item\.mapUrl/);
   assert.match(card, /item\.externalUrl/);
@@ -114,34 +168,38 @@ test("day-item card keeps scan hierarchy and real field wiring in shipped markup
   assert.match(card, /canEdit/);
   assert.match(card, /Ver no mapa/);
   assert.match(card, /Abrir link/);
-  assert.match(card, /Editar/);
+  assert.match(card, /Editar \$\{item\.title\}/);
+  assert.doesNotMatch(card, /itinerary-cat-chip/);
 
-  // Hierarchy: primary title/time appears before secondary category/status chips.
+  // Hierarchy: rendered row starts with time; body is title/status then location/details.
+  const returnIdx = card.indexOf("return (");
+  const timeIdx = card.indexOf("itinerary-item-time", returnIdx);
+  const hitIdx = card.indexOf("itinerary-item-hit", returnIdx);
   const titleIdx = card.indexOf("itinerary-item-title");
   const primaryIdx = card.indexOf("itinerary-item-primary");
-  const timeIdx = card.indexOf("itinerary-item-time");
-  const metaIdx = card.indexOf("itinerary-item-meta");
-  const catIdx = card.indexOf("itinerary-cat-chip");
+  const statusIdx = card.indexOf("itinerary-status");
   const locationIdx = card.indexOf("itinerary-location");
   const detailsIdx = card.indexOf("itinerary-item-details");
-  assert.ok(primaryIdx > 0 && titleIdx > primaryIdx, "title lives inside primary row");
-  assert.ok(timeIdx > primaryIdx && timeIdx < metaIdx, "time is primary, before meta chips");
-  assert.ok(catIdx > metaIdx, "category chip is secondary after title/time");
-  assert.ok(locationIdx > metaIdx, "location is tertiary after meta");
+  assert.ok(returnIdx > 0 && timeIdx > returnIdx && timeIdx < hitIdx, "time column leads the row");
+  assert.ok(primaryIdx < titleIdx && titleIdx < statusIdx, "title and status share the primary row");
+  assert.ok(locationIdx > statusIdx, "location follows title/status");
   assert.ok(detailsIdx > locationIdx, "details follow location");
 
-  // Day grouping still builds from plannedOn and maps each item through the card.
-  assert.match(itinerarySrc, /const key = item\.plannedOn \|\| ""/);
+  // Every stay day is rendered, including empty ones; undated ideas stay last.
+  assert.match(itinerarySrc, /groupStopSchedule\(stop\)/);
+  assert.match(itinerarySrc, /neste dia/);
+  assert.match(itinerarySrc, /Ideias para \{stop\.cityName\}/);
+  assert.match(itinerarySrc, /defaultPlannedOn/);
   assert.match(itinerarySrc, /className="itinerary-day"/);
   assert.match(itinerarySrc, /className="itinerary-day-header"/);
   assert.match(itinerarySrc, /<ItineraryItemCard[\s\S]*?item=\{item\}/);
 
-  // Styles enforce hierarchy + compact row density (shipped CSS, not a mock).
+  // Styles enforce time-first compact rows (shipped CSS, not a mock).
   assert.match(cssSrc, /\.itinerary-item-title\s*\{[^}]*font-weight:\s*700/s);
-  assert.match(cssSrc, /\.itinerary-item-time\s*\{[^}]*background:\s*var\(--forest\)/s);
+  assert.match(cssSrc, /\.itinerary-item-time\s*\{[^}]*color:\s*var\(--forest\)/s);
+  assert.match(cssSrc, /\.itinerary-item-card\s*\{[^}]*grid-template-columns:\s*46px/s);
   assert.match(cssSrc, /\.itinerary-days\s*\{[^}]*background:/s);
   assert.match(cssSrc, /\.itinerary-item-card\s*\{[^}]*border-left:\s*3px solid var\(--item-bar\)/s);
-  assert.match(cssSrc, /\.itinerary-cat-chip\s*\{[^}]*font-size:\s*9px/s);
   assert.match(cssSrc, /\.itinerary-item-card\s*\{[^}]*padding:\s*8px 10px/s);
   assert.match(cssSrc, /\.itinerary-day-items\s*\{[^}]*gap:\s*6px/s);
 });

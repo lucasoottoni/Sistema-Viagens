@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { daysBetween, formatBookingPeriod } from "../lib/dates.ts";
+import { daysBetween, eachDateOnly, formatBookingPeriod } from "../lib/dates.ts";
 import { validateExternalUrl } from "../lib/validation.ts";
+
+test("lists inclusive date-only days without timezone drift", () => {
+  assert.deepEqual(eachDateOnly("2026-11-02", "2026-11-04"), [
+    "2026-11-02",
+    "2026-11-03",
+    "2026-11-04",
+  ]);
+  assert.deepEqual(eachDateOnly("", "2026-11-02"), []);
+});
 
 test("counts nights between lodging dates", () => {
   assert.equal(daysBetween("2026-11-04", "2026-11-06"), 2);

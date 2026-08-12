@@ -36,6 +36,25 @@ export function daysBetween(startDateOnly: string, endDateOnly: string): number 
   return Math.round((end - start) / 86_400_000);
 }
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Inclusive list of YYYY-MM-DD dates between two date-only strings. */
+export function eachDateOnly(startsOn: string, endsOn: string): string[] {
+  if (!DATE_ONLY.test(startsOn)) return [];
+  const end = DATE_ONLY.test(endsOn) ? endsOn : startsOn;
+  if (end < startsOn) return [];
+  const dates: string[] = [];
+  let current = startsOn;
+  while (current <= end) {
+    dates.push(current);
+    const next = new Date(`${current}T12:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    current = next.toISOString().slice(0, 10);
+    if (dates.length > 366) break;
+  }
+  return dates;
+}
+
 export type BookingPeriodDisplay = {
   summary: string;
   durationLabel: string | null;

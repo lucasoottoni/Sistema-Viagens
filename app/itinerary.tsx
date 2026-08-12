@@ -7,11 +7,13 @@ import { TimeField } from "@/lib/time-field";
 import { daysBetween, formatLongDate, formatShortDate } from "@/lib/dates";
 import { explainAppError } from "@/lib/validation";
 import {
-  compareItineraryItems,
   compareItineraryStops,
+  formatItineraryLocation,
+  groupStopSchedule,
   inferItineraryCityName,
   itineraryCategoryMeta,
   itineraryStatusMeta,
+  stopItemCounts,
   type ItineraryItem,
   type ItineraryItemCategory,
   type ItineraryItemDraft,
@@ -26,7 +28,13 @@ import {
 
 export type ItineraryDialogState =
   | { kind: "stop"; trip: ItineraryTrip; stop?: ItineraryStop }
-  | { kind: "item"; trip: ItineraryTrip; stop: ItineraryStop; item?: ItineraryItem }
+  | {
+    kind: "item";
+    trip: ItineraryTrip;
+    stop: ItineraryStop;
+    item?: ItineraryItem;
+    defaultPlannedOn?: string;
+  }
   | { kind: "import"; trip: ItineraryTrip; lodgings: ItineraryLodging[] };
 
 type ImportRow = {
@@ -68,67 +76,57 @@ function itemDayLabel(dateOnly: string) {
 
 function ItineraryItemCard({
   item,
+  cityName,
   canEdit,
   onEdit,
 }: {
   item: ItineraryItem;
+  cityName: string;
   canEdit: boolean;
   onEdit: () => void;
 }) {
   const category = itineraryCategoryMeta[item.category];
   const status = itineraryStatusMeta[item.status];
-  const hasLocation = Boolean(item.locationName || item.address);
+  const location = formatItineraryLocation(item, cityName);
   const timeLabel = item.plannedTime ? item.plannedTime.slice(0, 5) : "";
-  const hasActions = Boolean(item.mapUrl || item.externalUrl || canEdit);
+  const body = (
+    <>
+      <div className="itinerary-item-primary">
+        <h4 className="itinerary-item-title">{item.title}</h4>
+        <span className={`itinerary-status ${status.tone}`}>{status.label}</span>
+      </div>
+      {location ? <p className="itinerary-location">{location}</p> : null}
+      {item.details ? <p className="itinerary-item-details">{item.details}</p> : null}
+    </>
+  );
 
   return (
-    <article className={`itinerary-item-card tone-${category.tone}`}>
-      <span className={`itinerary-item-icon ${category.tone}`} aria-hidden="true">
+    <article className={`itinerary-item-card tone-${category.tone}${canEdit ? " is-interactive" : ""}`}>
+      <div className="itinerary-item-time" title={timeLabel ? "Horário planejado" : "Sem horário"}>
+        {timeLabel ? <time dateTime={item.plannedTime}>{timeLabel}</time> : <span className="itinerary-item-time-empty">—</span>}
+      </div>
+      <span className="itinerary-item-rail" aria-hidden="true" />
+      <span className={`itinerary-item-icon ${category.tone}`} title={category.label} aria-hidden="true">
         {category.icon}
       </span>
-      <div className="itinerary-item-body">
-        {/* Primary: title + time */}
-        <div className="itinerary-item-primary">
-          <h4 className="itinerary-item-title">{item.title}</h4>
-          {timeLabel ? (
-            <div className="itinerary-item-time" title="Horário planejado">
-              <time dateTime={item.plannedTime}>{timeLabel}</time>
-            </div>
-          ) : null}
-        </div>
-        {/* Secondary: category + status on one quiet row */}
-        <div className="itinerary-item-meta">
-          <span className={`itinerary-cat-chip ${category.tone}`}>{category.label}</span>
-          <span className={`itinerary-status ${status.tone}`}>{status.label}</span>
-        </div>
-        {/* Tertiary: location / details */}
-        {hasLocation && (
-          <p className="itinerary-location">
-            <span aria-hidden="true">⌖</span>
-            {[item.locationName, item.address].filter(Boolean).join(" · ")}
-          </p>
-        )}
-        {item.details && <p className="itinerary-item-details">{item.details}</p>}
-        {/* Actions stay reachable but stay on a compact inline row */}
-        {hasActions && (
-          <div className="itinerary-item-actions">
-            {item.mapUrl && (
-              <a className="itinerary-action-chip" href={item.mapUrl} target="_blank" rel="noopener noreferrer">
-                Ver no mapa ↗
-              </a>
-            )}
-            {item.externalUrl && (
-              <a className="itinerary-action-chip" href={item.externalUrl} target="_blank" rel="noopener noreferrer">
-                Abrir link ↗
-              </a>
-            )}
-            {canEdit && (
-              <button type="button" className="itinerary-action-edit" onClick={onEdit}>
-                Editar
-              </button>
-            )}
-          </div>
-        )}
+      {canEdit ? (
+        <button type="button" className="itinerary-item-hit" onClick={onEdit} aria-label={`Editar ${item.title}`}>
+          {body}
+        </button>
+      ) : (
+        <div className="itinerary-item-hit">{body}</div>
+      )}
+      <div className="itinerary-item-links">
+        {item.mapUrl ? (
+          <a className="itinerary-action-chip" href={item.mapUrl} target="_blank" rel="noopener noreferrer">
+            Ver no mapa ↗
+          </a>
+        ) : null}
+        {item.externalUrl ? (
+          <a className="itinerary-action-chip" href={item.externalUrl} target="_blank" rel="noopener noreferrer">
+            Abrir link ↗
+          </a>
+        ) : null}
       </div>
     </article>
   );
@@ -304,13 +302,14 @@ export function ItineraryView({
       ) : (
         <div className="itinerary-timeline">
           {tripStops.map((stop, index) => {
-            const sortedItems = [...stop.items].sort(compareItineraryItems);
-            const grouped = sortedItems.reduce<Record<string, ItineraryItem[]>>((groups, item) => {
-              const key = item.plannedOn || "";
-              (groups[key] ||= []).push(item);
-              return groups;
-            }, {});
+            const { days, undated } = groupStopSchedule(stop);
+            const { scheduled, ideas } = stopItemCounts(stop.items);
             const location = stopLocationLabel(stop);
+            const lodging = stop.sourceBookingId
+              ? lodgings.find((candidate) => candidate.id === stop.sourceBookingId) || null
+              : null;
+            const openNewItem = (plannedOn?: string) =>
+              openDialog({ kind: "item", trip: activeTrip, stop, defaultPlannedOn: plannedOn });
             return (
               <article className="itinerary-stop" key={stop.id}>
                 <div className="itinerary-rail" aria-hidden="true">
@@ -322,6 +321,13 @@ export function ItineraryView({
                       <div className="itinerary-stop-kicker">
                         <span>{formatShortDate(stop.startsOn)} → {formatShortDate(stop.endsOn)}</span>
                         <span>{stopDurationLabel(stop)}</span>
+                        {(scheduled > 0 || ideas > 0) && (
+                          <span>
+                            {scheduled > 0 ? `${scheduled} ${scheduled === 1 ? "parada" : "paradas"}` : ""}
+                            {scheduled > 0 && ideas > 0 ? " · " : ""}
+                            {ideas > 0 ? `${ideas} ${ideas === 1 ? "ideia" : "ideias"}` : ""}
+                          </span>
+                        )}
                         {stop.sourceBookingId && <span className="imported-stop-badge">⌂ Hospedagem</span>}
                       </div>
                       <h3>{stop.cityName}</h3>
@@ -333,7 +339,7 @@ export function ItineraryView({
                           <button type="button" className="secondary-button" onClick={() => openDialog({ kind: "stop", trip: activeTrip, stop })}>
                             Editar cidade
                           </button>
-                          <button type="button" className="primary-button" onClick={() => openDialog({ kind: "item", trip: activeTrip, stop })}>
+                          <button type="button" className="primary-button" onClick={() => openNewItem()}>
                             <span>＋</span> Adicionar lugar
                           </button>
                         </>
@@ -342,42 +348,101 @@ export function ItineraryView({
                   </header>
                   {stop.notes && <p className="itinerary-stop-notes">{stop.notes}</p>}
 
-                  {!sortedItems.length ? (
-                    <button
-                      type="button"
-                      className="itinerary-add-first-item"
-                      disabled={!stop.canEdit}
-                      onClick={() => stop.canEdit && openDialog({ kind: "item", trip: activeTrip, stop })}
-                    >
-                      <span>＋</span>
-                      <strong>O que você quer fazer em {stop.cityName}?</strong>
-                      <small>Salve restaurantes, lojas, atrações e outras ideias.</small>
-                    </button>
-                  ) : (
-                    <div className="itinerary-days">
-                      {Object.entries(grouped).map(([dateOnly, items]) => (
-                        <section className="itinerary-day" key={dateOnly || "undated"}>
+                  <div className="itinerary-days">
+                    {days.map((day) => {
+                      const isArrival = day.dateOnly === stop.startsOn;
+                      const isDeparture = day.dateOnly === stop.endsOn;
+                      return (
+                        <section className="itinerary-day" key={day.dateOnly}>
                           <header className="itinerary-day-header">
                             <span className="itinerary-day-dot" aria-hidden="true" />
-                            <h4 className="itinerary-day-title">{itemDayLabel(dateOnly)}</h4>
+                            <h4 className="itinerary-day-title">{itemDayLabel(day.dateOnly)}</h4>
                             <span className="itinerary-day-count">
-                              {items.length} {items.length === 1 ? "parada" : "paradas"}
+                              {day.items.length === 0
+                                ? "Livre"
+                                : `${day.items.length} ${day.items.length === 1 ? "parada" : "paradas"}`}
                             </span>
+                            {stop.canEdit && (
+                              <button
+                                type="button"
+                                className="itinerary-day-add"
+                                onClick={() => openNewItem(day.dateOnly)}
+                              >
+                                + neste dia
+                              </button>
+                            )}
                           </header>
-                          <div className="itinerary-day-items">
-                            {items.map((item) => (
-                              <ItineraryItemCard
-                                key={item.id}
-                                item={item}
-                                canEdit={stop.canEdit}
-                                onEdit={() => openDialog({ kind: "item", trip: activeTrip, stop, item })}
-                              />
-                            ))}
-                          </div>
+                          {lodging && (isArrival || isDeparture) && (
+                            <div className="itinerary-day-anchors">
+                              {isArrival && (
+                                <p className="itinerary-day-anchor">
+                                  <span aria-hidden="true">⌂</span>
+                                  <strong>Check-in</strong>
+                                  {lodging.title}
+                                </p>
+                              )}
+                              {isDeparture && (
+                                <p className="itinerary-day-anchor">
+                                  <span aria-hidden="true">⌂</span>
+                                  <strong>Check-out</strong>
+                                  {lodging.title}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                          {day.items.length ? (
+                            <div className="itinerary-day-items">
+                              {day.items.map((item) => (
+                                <ItineraryItemCard
+                                  key={item.id}
+                                  item={item}
+                                  cityName={stop.cityName}
+                                  canEdit={stop.canEdit}
+                                  onEdit={() => openDialog({ kind: "item", trip: activeTrip, stop, item })}
+                                />
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="itinerary-day-empty">
+                              <p>Nada planejado neste dia</p>
+                              {stop.canEdit && (
+                                <button type="button" onClick={() => openNewItem(day.dateOnly)}>
+                                  Adicionar parada
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </section>
-                      ))}
-                    </div>
-                  )}
+                      );
+                    })}
+                    {undated.length > 0 && (
+                      <section className="itinerary-day itinerary-ideas">
+                        <header className="itinerary-day-header">
+                          <span className="itinerary-day-dot idea" aria-hidden="true" />
+                          <h4 className="itinerary-day-title">Ideias para {stop.cityName}</h4>
+                          <span className="itinerary-day-count">
+                            {undated.length} {undated.length === 1 ? "ideia" : "ideias"}
+                          </span>
+                          {stop.canEdit && (
+                            <button type="button" className="itinerary-day-add" onClick={() => openNewItem()}>
+                              + ideia
+                            </button>
+                          )}
+                        </header>
+                        <div className="itinerary-day-items">
+                          {undated.map((item) => (
+                            <ItineraryItemCard
+                              key={item.id}
+                              item={item}
+                              cityName={stop.cityName}
+                              canEdit={stop.canEdit}
+                              onEdit={() => openDialog({ kind: "item", trip: activeTrip, stop, item })}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </div>
                 </div>
               </article>
             );
@@ -424,7 +489,9 @@ export function ItineraryDialog({
   );
   const [title, setTitle] = useState(dialog.kind === "item" ? dialog.item?.title || "" : "");
   const [plannedOn, setPlannedOn] = useState(
-    dialog.kind === "item" ? dialog.item?.plannedOn || dialog.stop.startsOn : "",
+    dialog.kind === "item"
+      ? (dialog.item ? dialog.item.plannedOn : dialog.defaultPlannedOn || "")
+      : "",
   );
   const [plannedTime, setPlannedTime] = useState(
     dialog.kind === "item" ? dialog.item?.plannedTime.slice(0, 5) || "" : "",
@@ -439,7 +506,9 @@ export function ItineraryDialog({
   );
   const [details, setDetails] = useState(dialog.kind === "item" ? dialog.item?.details || "" : "");
   const [status, setStatus] = useState<ItineraryItemStatus>(
-    dialog.kind === "item" ? dialog.item?.status || "idea" : "idea",
+    dialog.kind === "item"
+      ? dialog.item?.status || (dialog.defaultPlannedOn ? "planned" : "idea")
+      : "idea",
   );
 
   const [importRows, setImportRows] = useState<ImportRow[]>(
