@@ -7,6 +7,9 @@ import {
   formatItineraryLocation,
   groupStopSchedule,
   inferItineraryCityName,
+  itineraryCategoryMeta,
+  itemTimeOnDate,
+  lodgingDayRole,
   stopItemCounts,
   validateItineraryItem,
   validateItineraryStop,
@@ -34,6 +37,18 @@ test("suggests a cleaner city name from common lodging titles", () => {
   assert.equal(inferItineraryCityName("San Antonio"), "San Antonio");
 });
 
+test("offers distinct, descriptive activity categories including supermarkets", () => {
+  assert.equal(itineraryCategoryMeta.supermarket.label, "Supermercado");
+  assert.match(itineraryCategoryMeta.supermarket.description, /mercado|mercearia/i);
+  assert.equal(itineraryCategoryMeta.attraction.label, "Ponto turístico");
+  assert.equal(itineraryCategoryMeta.shop.label, "Loja e compras");
+  assert.equal(
+    new Set(Object.values(itineraryCategoryMeta).map((category) => category.tone)).size,
+    Object.keys(itineraryCategoryMeta).length,
+    "each category must keep its own visual tone",
+  );
+});
+
 test("validates itinerary stops inside the trip period", () => {
   assert.equal(validateItineraryStop(validStop, trip), null);
   assert.equal(
@@ -43,6 +58,12 @@ test("validates itinerary stops inside the trip period", () => {
   assert.equal(
     validateItineraryStop({ ...validStop, endsOn: "2026-11-01" }, trip),
     "A saída da cidade não pode ser anterior à chegada.",
+  );
+  assert.match(
+    validateItineraryStop({ ...validStop, endsOn: "2026-11-03" }, trip, [
+      { title: "Hotel Austin", plannedOn: "2026-11-02", endsOn: "2026-11-05" },
+    ]) || "",
+    /Hotel Austin/,
   );
 });
 
@@ -109,6 +130,37 @@ test("lists every date in a city stay, including empty days", () => {
     ["2026-11-02", ["a"]],
     ["2026-11-03", []],
   ]);
+
+  const lodgingSchedule = groupStopSchedule({
+    startsOn: "2026-11-02",
+    endsOn: "2026-11-05",
+    items: [
+      {
+        id: "hotel",
+        title: "Hotel Austin",
+        plannedOn: "2026-11-02",
+        plannedTime: "15:00",
+        endsOn: "2026-11-05",
+        category: "lodging",
+        position: 0,
+      },
+    ],
+  });
+  assert.deepEqual(
+    lodgingSchedule.days.map((day) => [day.dateOnly, day.items.map((item) => item.id)]),
+    [
+      ["2026-11-02", ["hotel"]],
+      ["2026-11-03", []],
+      ["2026-11-04", []],
+      ["2026-11-05", ["hotel"]],
+    ],
+  );
+  const hotel = lodgingSchedule.days[0].items[0];
+  assert.equal(lodgingDayRole(hotel, "2026-11-02"), "check-in");
+  assert.equal(lodgingDayRole(hotel, "2026-11-05"), "check-out");
+  assert.equal(lodgingDayRole(hotel, "2026-11-03"), null);
+  assert.equal(itemTimeOnDate({ ...hotel, plannedTime: "15:00", endsTime: "11:00" }, "2026-11-02"), "15:00");
+  assert.equal(itemTimeOnDate({ ...hotel, plannedTime: "15:00", endsTime: "11:00" }, "2026-11-05"), "11:00");
   assert.deepEqual(schedule.undated.map((item) => item.id), ["idea"]);
   assert.deepEqual(stopItemCounts(schedule.days.flatMap((day) => day.items).concat(schedule.undated)), {
     scheduled: 1,
@@ -169,7 +221,9 @@ test("day-item card keeps scan hierarchy and real field wiring in shipped markup
   assert.match(card, /Ver no mapa/);
   assert.match(card, /Abrir link/);
   assert.match(card, /Editar \$\{item\.title\}/);
-  assert.doesNotMatch(card, /itinerary-cat-chip/);
+  assert.match(card, /itinerary-cat-chip/);
+  assert.match(card, /itineraryCategoryIcons\[item\.category\]/);
+  assert.match(card, /data-category=\{item\.category\}/);
 
   // Hierarchy: rendered row starts with time; body is title/status then location/details.
   const returnIdx = card.indexOf("return (");
@@ -187,7 +241,9 @@ test("day-item card keeps scan hierarchy and real field wiring in shipped markup
 
   // Every stay day is rendered, including empty ones; undated ideas stay last.
   assert.match(itinerarySrc, /groupStopSchedule\(stop\)/);
-  assert.match(itinerarySrc, /neste dia/);
+  assert.match(itinerarySrc, /\+ atividade/);
+  assert.match(itinerarySrc, /Adicionar atividade/);
+  assert.doesNotMatch(itinerarySrc, /Adicionar lugar/);
   assert.match(itinerarySrc, /Ideias para \{stop\.cityName\}/);
   assert.match(itinerarySrc, /defaultPlannedOn/);
   assert.match(itinerarySrc, /className="itinerary-day"/);
@@ -202,4 +258,6 @@ test("day-item card keeps scan hierarchy and real field wiring in shipped markup
   assert.match(cssSrc, /\.itinerary-item-card\s*\{[^}]*border-left:\s*3px solid var\(--item-bar\)/s);
   assert.match(cssSrc, /\.itinerary-item-card\s*\{[^}]*padding:\s*8px 10px/s);
   assert.match(cssSrc, /\.itinerary-day-items\s*\{[^}]*gap:\s*6px/s);
+  assert.match(cssSrc, /\.itinerary-item-card\.tone-supermarket/);
+  assert.match(cssSrc, /\.itinerary-category-option-icon\.tone-supermarket/);
 });

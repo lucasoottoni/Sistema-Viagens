@@ -14,6 +14,8 @@ type BookingValidationInput = {
   title: string;
   startsOn: string;
   endsOn: string;
+  tripStartsOn?: string;
+  tripEndsOn?: string;
   paymentKind: "cash" | "miles";
   cashRaw: string;
   cashAmountCents: number | null;
@@ -92,6 +94,12 @@ export function validateBookingInput(input: BookingValidationInput) {
   if (input.endsOn && input.endsOn < input.startsOn) {
     return "A data final da reserva deve ser igual ou posterior à data inicial.";
   }
+  if (input.tripStartsOn && input.tripEndsOn) {
+    const reservationEnd = input.endsOn || input.startsOn;
+    if (input.startsOn < input.tripStartsOn || reservationEnd > input.tripEndsOn) {
+      return "O período da reserva deve estar dentro das datas da viagem.";
+    }
+  }
 
   if (input.paymentKind === "cash") {
     if (!input.cashRaw || input.cashAmountCents === null) return "Informe um valor válido em reais.";
@@ -150,8 +158,23 @@ export function explainAppError(cause: unknown, fallback = "Não foi possível c
   ) {
     return "A data e o horário precisam estar dentro do período desta cidade.";
   }
-  if (diagnostic.includes("itinerary_stops_one_source_booking")) {
+  if (
+    diagnostic.includes("itinerary_stops_one_source_booking")
+    || diagnostic.includes("itinerary_items_one_source_booking")
+  ) {
     return "Essa hospedagem já foi importada para o roteiro.";
+  }
+  if (diagnostic.includes("itens do roteiro devem permanecer dentro")) {
+    return "Ajuste primeiro os lugares desta cidade que ficariam fora do novo período.";
+  }
+  if (diagnostic.includes("reservas devem permanecer dentro")) {
+    return "Ajuste primeiro as reservas que ficariam fora do novo período da viagem.";
+  }
+  if (diagnostic.includes("reserva deve estar dentro do período da viagem")) {
+    return "O período da reserva deve estar dentro das datas da viagem.";
+  }
+  if (diagnostic.includes("convite inválido ou expirado")) {
+    return "Este convite expirou ou já foi respondido. Peça um novo convite.";
   }
   if (code === "PGRST116") {
     return "Este registro foi alterado em outra sessão. Atualize a página antes de tentar novamente.";

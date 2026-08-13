@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 export type SelectOption = {
   value: string;
   label: string;
   description?: string;
+  icon?: ReactNode;
 };
 
 type SelectFieldProps = {
@@ -88,6 +89,7 @@ export function SelectField({
           if (!disabled) setOpen((current) => !current);
         }}
       >
+        {selected?.icon ? <span className="select-field-option-icon" aria-hidden="true">{selected.icon}</span> : null}
         <span className="select-field-copy">
           <span className="select-field-value">{selected ? selected.label : placeholder}</span>
           {selected?.description ? <small>{selected.description}</small> : null}
@@ -125,7 +127,8 @@ export function SelectField({
                   pick(option.value);
                 }}
               >
-                <span>
+                {option.icon ? <span className="select-field-option-icon" aria-hidden="true">{option.icon}</span> : null}
+                <span className="select-field-option-copy">
                   <strong>{option.label}</strong>
                   {option.description ? <small>{option.description}</small> : null}
                 </span>

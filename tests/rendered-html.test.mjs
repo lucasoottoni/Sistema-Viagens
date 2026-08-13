@@ -72,6 +72,8 @@ test("keeps auth, storage and database security wired", async () => {
     tripEditIntegrityMigration,
     lodgingCategoryMigration,
     lodgingItemsMigration,
+    integrityInvitesMigration,
+    supermarketCategoryMigration,
     itinerary,
   ] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -84,6 +86,8 @@ test("keeps auth, storage and database security wired", async () => {
     readFile(new URL("../supabase/migrations/202608110001_trip_edit_integrity.sql", import.meta.url), "utf8"),
     readFile(new URL("../supabase/migrations/202608120002_lodging_category.sql", import.meta.url), "utf8"),
     readFile(new URL("../supabase/migrations/202608120003_lodging_items.sql", import.meta.url), "utf8"),
+    readFile(new URL("../supabase/migrations/202608130001_integrity_invites_and_periods.sql", import.meta.url), "utf8"),
+    readFile(new URL("../supabase/migrations/202608130002_itinerary_supermarket_category.sql", import.meta.url), "utf8"),
     readFile(new URL("../app/itinerary.tsx", import.meta.url), "utf8"),
   ]);
 
@@ -155,7 +159,16 @@ test("keeps auth, storage and database security wired", async () => {
   assert.match(tripEditIntegrityMigration, /create trigger protect_trip_before_update/);
   assert.match(tripEditIntegrityMigration, /new\.owner_id := old\.owner_id/);
   assert.match(tripEditIntegrityMigration, /etapas do roteiro devem permanecer dentro do período da viagem/i);
+  assert.match(integrityInvitesMigration, /new\.email := old\.email/);
+  assert.match(integrityInvitesMigration, /expire_stale_trip_invitations/);
+  assert.match(integrityInvitesMigration, /from auth\.users u/);
+  assert.match(integrityInvitesMigration, /reservas devem permanecer dentro do período da viagem/);
+  assert.match(integrityInvitesMigration, /itens do roteiro devem permanecer dentro do período da cidade/);
+  assert.match(supermarketCategoryMigration, /add value if not exists 'supermarket'/);
+  assert.match(page, /expire_stale_trip_invitations/);
+  assert.match(page, /booking-attachments"\)\.remove\(bookingPaths\)/);
   assert.match(itinerary, /Encontramos cidades nas suas hospedagens/);
   assert.match(itinerary, /Importar hospedagens/);
   assert.match(itinerary, /Ver no mapa/);
+  assert.match(itinerary, /Adicionar atividade/);
 });

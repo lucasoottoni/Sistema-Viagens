@@ -3088,6 +3088,16 @@ input:-webkit-autofill:active {
   gap: 1px;
   min-width: 0;
 }
+.select-field-option-icon {
+  align-items: center;
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+}
+.select-field-option-copy {
+  flex: 1;
+  min-width: 0;
+}
 .select-field-value {
   font-size: 13px;
   font-weight: 600;
@@ -3140,6 +3150,25 @@ input:-webkit-autofill:active {
   text-align: left;
   width: 100%;
 }
+.itinerary-category-option-icon {
+  align-items: center;
+  background: #eef2f0;
+  border-radius: 8px;
+  color: #56625e;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  width: 30px;
+}
+.itinerary-category-option-icon.tone-lodging { background: #e3f0eb; color: #17624e; }
+.itinerary-category-option-icon.tone-restaurant { background: #ffe7df; color: #ad4632; }
+.itinerary-category-option-icon.tone-supermarket { background: #e6f3e8; color: #34744b; }
+.itinerary-category-option-icon.tone-shop { background: #fff0d5; color: #90621e; }
+.itinerary-category-option-icon.tone-attraction { background: #e2edf6; color: #286286; }
+.itinerary-category-option-icon.tone-activity { background: #e8e9f8; color: #4d5799; }
+.itinerary-category-option-icon.tone-nightlife { background: #f0e8f5; color: #76518c; }
+.itinerary-category-option-icon.tone-transport { background: #e9eceb; color: #56625e; }
+.itinerary-category-option-icon.tone-other { background: #efede8; color: #746f67; }
 .select-field-option:hover,
 .select-field-option.selected { background: #eef5f1; }
 .select-field-option strong {
@@ -3966,8 +3995,9 @@ input:-webkit-autofill:active {
   --item-bar: #183f36;
   --item-bg: #e8f0ec;
   --item-fg: #183f36;
+  --item-wash: rgba(24, 63, 54, 0.035);
   align-items: flex-start;
-  background: #fff;
+  background: linear-gradient(90deg, var(--item-wash), #fff 120px);
   border: 1px solid #e0d9cd;
   border-left: 3px solid var(--item-bar);
   border-radius: 10px;
@@ -3984,12 +4014,15 @@ input:-webkit-autofill:active {
   border-color: #d0c8ba;
   box-shadow: 0 2px 8px rgba(24, 63, 54, 0.07);
 }
-.itinerary-item-card.tone-coral { --item-bar: #bf4e37; --item-bg: #ffe7df; --item-fg: #a8432f; }
-.itinerary-item-card.tone-gold { --item-bar: #9a6720; --item-bg: #fff0d5; --item-fg: #8c6020; }
-.itinerary-item-card.tone-green { --item-bar: #17624e; --item-bg: #e3f0eb; --item-fg: #17624e; }
-.itinerary-item-card.tone-blue { --item-bar: #286286; --item-bg: #e2edf6; --item-fg: #286286; }
-.itinerary-item-card.tone-violet { --item-bar: #6b4f8e; --item-bg: #eee8f6; --item-fg: #6b4f8e; }
-.itinerary-item-card.tone-slate { --item-bar: #56625e; --item-bg: #e9eceb; --item-fg: #56625e; }
+.itinerary-item-card.tone-lodging { --item-bar: #17624e; --item-bg: #e3f0eb; --item-fg: #17624e; --item-wash: rgba(23, 98, 78, 0.055); }
+.itinerary-item-card.tone-restaurant { --item-bar: #bf4e37; --item-bg: #ffe7df; --item-fg: #a8432f; --item-wash: rgba(191, 78, 55, 0.05); }
+.itinerary-item-card.tone-supermarket { --item-bar: #34744b; --item-bg: #e6f3e8; --item-fg: #2d6942; --item-wash: rgba(52, 116, 75, 0.055); }
+.itinerary-item-card.tone-shop { --item-bar: #9a6720; --item-bg: #fff0d5; --item-fg: #8c6020; --item-wash: rgba(154, 103, 32, 0.055); }
+.itinerary-item-card.tone-attraction { --item-bar: #286286; --item-bg: #e2edf6; --item-fg: #286286; --item-wash: rgba(40, 98, 134, 0.05); }
+.itinerary-item-card.tone-activity { --item-bar: #4d5799; --item-bg: #e8e9f8; --item-fg: #48528f; --item-wash: rgba(77, 87, 153, 0.05); }
+.itinerary-item-card.tone-nightlife { --item-bar: #76518c; --item-bg: #f0e8f5; --item-fg: #6b4b80; --item-wash: rgba(118, 81, 140, 0.05); }
+.itinerary-item-card.tone-transport { --item-bar: #56625e; --item-bg: #e9eceb; --item-fg: #56625e; --item-wash: rgba(86, 98, 94, 0.045); }
+.itinerary-item-card.tone-other { --item-bar: #746f67; --item-bg: #efede8; --item-fg: #68635c; --item-wash: rgba(116, 111, 103, 0.045); }
 
 .itinerary-item-icon {
   align-items: center;
@@ -4004,12 +4037,7 @@ input:-webkit-autofill:active {
   margin-top: 2px;
   width: 28px;
 }
-.itinerary-item-icon.coral { background: #ffe7df; color: #bf4e37; }
-.itinerary-item-icon.gold { background: #fff0d5; color: #9a6720; }
-.itinerary-item-icon.green { background: #e3f0eb; color: #17624e; }
-.itinerary-item-icon.blue { background: #e2edf6; color: #286286; }
-.itinerary-item-icon.violet { background: #eee8f6; color: #6b4f8e; }
-.itinerary-item-icon.slate { background: #e9eceb; color: #56625e; }
+.itinerary-item-icon svg { display: block; }
 
 .itinerary-item-rail {
   align-self: stretch;
@@ -4052,14 +4080,17 @@ button.itinerary-item-hit:focus-visible {
 .itinerary-item-primary {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
+  row-gap: 4px;
 }
 .itinerary-item-title {
   color: var(--ink, #172321);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   font-size: 13.5px;
   font-weight: 700;
+  flex: 1 1 180px;
   letter-spacing: -0.02em;
   line-height: 1.25;
   margin: 0;
@@ -4110,6 +4141,29 @@ button.itinerary-item-hit:focus-visible {
 .itinerary-status.planned { background: #fff0d5; color: #8c6020; }
 .itinerary-status.booked { background: #e2edf6; color: #286286; }
 .itinerary-status.done { background: #e3f0eb; color: #17624e; }
+.itinerary-lodging-role {
+  border-radius: 999px;
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  padding: 2px 6px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.itinerary-lodging-role.check-in,
+.itinerary-lodging-role.both { background: #dceee6; color: #17624e; }
+.itinerary-lodging-role.check-out { background: #f3e4e2; color: #8a4038; }
+.itinerary-item-card.lodging-check-out {
+  --item-bar: #8a4038;
+  --item-bg: #f7e9e6;
+  --item-fg: #8a4038;
+}
+.itinerary-item-card.lodging-check-out .itinerary-item-time { color: #8a4038; }
+.itinerary-item-card.lodging-check-out .itinerary-item-period { color: #8a4038; }
+.itinerary-item-card.lodging-check-in .itinerary-item-period,
+.itinerary-item-card.lodging-both .itinerary-item-period { color: #17624e; }
 
 .itinerary-location {
   color: #5f6b66;

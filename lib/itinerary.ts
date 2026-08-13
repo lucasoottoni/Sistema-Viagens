@@ -4,6 +4,7 @@ import { validateExternalUrl } from "./validation.ts";
 export type ItineraryItemCategory =
   | "lodging"
   | "restaurant"
+  | "supermarket"
   | "shop"
   | "attraction"
   | "activity"
@@ -113,16 +114,62 @@ export type ItineraryItemDraft = {
 
 export const itineraryCategoryMeta: Record<
   ItineraryItemCategory,
-  { label: string; icon: string; tone: string }
+  { label: string; description: string; placeholder: string; tone: string }
 > = {
-  lodging: { label: "Hospedagem", icon: "⌂", tone: "green" },
-  restaurant: { label: "Restaurante", icon: "⌑", tone: "coral" },
-  shop: { label: "Loja", icon: "◇", tone: "gold" },
-  attraction: { label: "Lugar", icon: "◎", tone: "green" },
-  activity: { label: "Experiência", icon: "↗", tone: "blue" },
-  nightlife: { label: "Noite", icon: "✦", tone: "violet" },
-  transport: { label: "Deslocamento", icon: "⇢", tone: "slate" },
-  other: { label: "Outro", icon: "·", tone: "neutral" },
+  lodging: {
+    label: "Hospedagem",
+    description: "Hotel, Airbnb, pousada ou hostel",
+    placeholder: "Ex.: Hotel ou apartamento reservado",
+    tone: "lodging",
+  },
+  restaurant: {
+    label: "Restaurante",
+    description: "Restaurante, café, bar ou lanchonete",
+    placeholder: "Ex.: Franklin Barbecue",
+    tone: "restaurant",
+  },
+  supermarket: {
+    label: "Supermercado",
+    description: "Mercado, mercearia ou conveniência",
+    placeholder: "Ex.: Whole Foods Market",
+    tone: "supermarket",
+  },
+  shop: {
+    label: "Loja e compras",
+    description: "Loja, shopping, outlet ou feira",
+    placeholder: "Ex.: The Domain",
+    tone: "shop",
+  },
+  attraction: {
+    label: "Ponto turístico",
+    description: "Museu, monumento, parque ou mirante",
+    placeholder: "Ex.: Museu de Arte",
+    tone: "attraction",
+  },
+  activity: {
+    label: "Experiência",
+    description: "Passeio, ingresso, tour ou evento",
+    placeholder: "Ex.: Passeio de barco",
+    tone: "activity",
+  },
+  nightlife: {
+    label: "Vida noturna",
+    description: "Show, clube, bar ou casa noturna",
+    placeholder: "Ex.: Show no Continental Club",
+    tone: "nightlife",
+  },
+  transport: {
+    label: "Deslocamento",
+    description: "Trajeto, transfer, trem, ônibus ou carro",
+    placeholder: "Ex.: Trem para o centro",
+    tone: "transport",
+  },
+  other: {
+    label: "Outro",
+    description: "Qualquer outra atividade do roteiro",
+    placeholder: "Ex.: Retirar encomenda",
+    tone: "other",
+  },
 };
 
 export const itineraryStatusMeta: Record<
@@ -146,6 +193,7 @@ export function inferItineraryCityName(lodgingTitle: string) {
 export function validateItineraryStop(
   draft: ItineraryStopDraft,
   trip: Pick<ItineraryTrip, "startsOn" | "endsOn">,
+  items: Pick<ItineraryItem, "title" | "plannedOn" | "endsOn">[] = [],
 ) {
   if (draft.cityName.trim().length < 2) return "Informe uma cidade com pelo menos 2 caracteres.";
   if (draft.cityName.trim().length > 120) return "O nome da cidade deve ter no máximo 120 caracteres.";
@@ -164,6 +212,14 @@ export function validateItineraryStop(
   if (lodgingMapError) return `Mapa da acomodação: ${lodgingMapError}`;
   if (draft.checkInTime && !/^\d{2}:\d{2}$/.test(draft.checkInTime)) return "O horário de check-in é inválido.";
   if (draft.checkOutTime && !/^\d{2}:\d{2}$/.test(draft.checkOutTime)) return "O horário de check-out é inválido.";
+  const outOfRange = items.find((item) => {
+    if (item.plannedOn && (item.plannedOn < draft.startsOn || item.plannedOn > draft.endsOn)) return true;
+    if (item.endsOn && (item.endsOn < draft.startsOn || item.endsOn > draft.endsOn)) return true;
+    return false;
+  });
+  if (outOfRange) {
+    return `Ajuste primeiro “${outOfRange.title}”, pois ficaria fora do novo período desta cidade.`;
+  }
   return null;
 }
 
@@ -257,8 +313,44 @@ export type StopScheduleDay<T extends Pick<ItineraryItem, "plannedOn">> = {
   items: T[];
 };
 
+export type LodgingDayRole = "check-in" | "check-out" | "both";
+
+export function lodgingDayRole(
+  item: Pick<ItineraryItem, "category" | "plannedOn" | "endsOn">,
+  dateOnly: string,
+): LodgingDayRole | null {
+  if (item.category !== "lodging" || !dateOnly) return null;
+  const isCheckIn = Boolean(item.plannedOn && item.plannedOn === dateOnly);
+  const isCheckOut = Boolean(item.endsOn && item.endsOn === dateOnly);
+  if (isCheckIn && isCheckOut) return "both";
+  if (isCheckIn) return "check-in";
+  if (isCheckOut) return "check-out";
+  return null;
+}
+
+/** Clock time that belongs on this day: check-out uses endsTime. */
+export function itemTimeOnDate(
+  item: Pick<ItineraryItem, "category" | "plannedOn" | "plannedTime" | "endsOn" | "endsTime">,
+  dateOnly: string,
+) {
+  const role = lodgingDayRole(item, dateOnly);
+  if (role === "check-out") return (item.endsTime || "").slice(0, 5);
+  return (item.plannedTime || "").slice(0, 5);
+}
+
+function itemScheduleDates(
+  item: Pick<ItineraryItem, "plannedOn" | "endsOn" | "category">,
+) {
+  if (!item.plannedOn) return [];
+  if (item.category === "lodging" && item.endsOn && item.endsOn !== item.plannedOn) {
+    return [item.plannedOn, item.endsOn];
+  }
+  return [item.plannedOn];
+}
+
 export function groupStopSchedule<
-  T extends Pick<ItineraryItem, "id" | "title" | "plannedOn" | "plannedTime" | "position">,
+  T extends Pick<ItineraryItem, "id" | "title" | "plannedOn" | "plannedTime" | "position"> &
+    Partial<Pick<ItineraryItem, "endsOn" | "endsTime" | "category">>,
 >(stop: Pick<ItineraryStop, "startsOn" | "endsOn"> & { items: T[] }) {
   const itemsByDay = new Map<string, T[]>();
   const undated: T[] = [];
@@ -267,9 +359,34 @@ export function groupStopSchedule<
       undated.push(item);
       continue;
     }
-    const bucket = itemsByDay.get(item.plannedOn) || [];
-    bucket.push(item);
-    itemsByDay.set(item.plannedOn, bucket);
+    for (const dateOnly of itemScheduleDates({
+      plannedOn: item.plannedOn,
+      endsOn: item.endsOn || "",
+      category: item.category || "other",
+    })) {
+      const bucket = itemsByDay.get(dateOnly) || [];
+      if (!bucket.some((candidate) => candidate.id === item.id)) bucket.push(item);
+      itemsByDay.set(dateOnly, bucket);
+    }
+  }
+  for (const [dateOnly, items] of itemsByDay) {
+    items.sort((left, right) => {
+      const leftTime = itemTimeOnDate({
+        category: left.category || "other",
+        plannedOn: left.plannedOn,
+        plannedTime: left.plannedTime,
+        endsOn: left.endsOn || "",
+        endsTime: left.endsTime || "",
+      }, dateOnly) || "99:99";
+      const rightTime = itemTimeOnDate({
+        category: right.category || "other",
+        plannedOn: right.plannedOn,
+        plannedTime: right.plannedTime,
+        endsOn: right.endsOn || "",
+        endsTime: right.endsTime || "",
+      }, dateOnly) || "99:99";
+      return leftTime.localeCompare(rightTime) || compareItineraryItems(left, right);
+    });
   }
 
   const days: StopScheduleDay<T>[] = eachDateOnly(stop.startsOn, stop.endsOn).map((dateOnly) => ({

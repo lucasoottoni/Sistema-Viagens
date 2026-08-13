@@ -389,7 +389,7 @@ const pageCopy: Record<View, { eyebrow: string; title: string; description: stri
   itinerary: {
     eyebrow: "Cada parada, no seu tempo",
     title: "Roteiro",
-    description: "Cidades, lugares e ideias organizados dia a dia.",
+    description: "Cidades, atividades e ideias organizadas dia a dia.",
   },
   shopping: {
     eyebrow: "Desejos bem planejados",
@@ -833,12 +833,13 @@ function Dashboard({
 
   const activeTrip = trips.find((trip) => trip.id === selectedTripId) || trips[0];
   const tripReservations = reservations.filter((reservation) => reservation.tripId === activeTrip.id);
-  const totalCents = tripReservations.reduce((sum, reservation) => sum + reservation.valueCents, 0);
-  const paidCents = tripReservations
+  const budgetReservations = tripReservations.filter((reservation) => reservation.statusKey !== "cancelled");
+  const totalCents = budgetReservations.reduce((sum, reservation) => sum + reservation.valueCents, 0);
+  const paidCents = budgetReservations
     .filter((reservation) => reservation.statusKey === "paid")
     .reduce((sum, reservation) => sum + reservation.valueCents, 0);
   const pendingCents = Math.max(0, totalCents - paidCents);
-  const milesUsed = tripReservations.reduce((sum, reservation) => sum + reservation.milesAmount, 0);
+  const milesUsed = budgetReservations.reduce((sum, reservation) => sum + reservation.milesAmount, 0);
   const paidPercent = totalCents ? Math.round((paidCents / totalCents) * 100) : 0;
   const duration = Math.max(
     1,
@@ -846,7 +847,7 @@ function Dashboard({
   );
   const daysToGo = Math.ceil((new Date(`${activeTrip.startsOn}T12:00:00`).getTime() - renderedAt) / 86400000);
   const categories = Object.entries(
-    tripReservations.reduce<Record<string, number>>((totals, reservation) => {
+    budgetReservations.reduce<Record<string, number>>((totals, reservation) => {
       totals[reservation.category] = (totals[reservation.category] || 0) + reservation.valueCents;
       return totals;
     }, {}),
@@ -1585,12 +1586,14 @@ function BookingsView({
     const categoryTotals: Record<string, { valueCents: number; count: number }> = {};
 
     for (const item of tripReservations) {
+      if (item.statusKey === "cancelled") continue;
+
       totalValueCents += item.valueCents || 0;
 
       if (item.statusKey === "paid") {
         paidValueCents += item.valueCents || 0;
         paidCount += 1;
-      } else if (item.statusKey !== "cancelled") {
+      } else {
         pendingValueCents += item.valueCents || 0;
         pendingCount += 1;
       }
@@ -2204,11 +2207,14 @@ function ModalDialog({
       externalUrlLabel: externalUrlLabel || null,
       file: attachment,
     };
+    const selectedTrip = trips.find((trip) => trip.id === booking.tripId);
     const validationError = validateBookingInput({
       tripId: booking.tripId,
       title: booking.title,
       startsOn,
       endsOn,
+      tripStartsOn: selectedTrip?.startsOn,
+      tripEndsOn: selectedTrip?.endsOn,
       paymentKind: booking.paymentKind,
       cashRaw,
       cashAmountCents,
@@ -2467,6 +2473,8 @@ function ModalDialog({
                   }}
                   startRequired
                   allowSameDay={bookingType !== "lodging"}
+                  min={trips.find((trip) => trip.id === (currentDraft.tripId || initialTripId))?.startsOn}
+                  max={trips.find((trip) => trip.id === (currentDraft.tripId || initialTripId))?.endsOn}
                   startLabel={bookingType === "lodging" ? "Check-in" : bookingType === "car_rental" ? "Retirada" : "Início"}
                   endLabel={bookingType === "lodging" ? "Check-out" : bookingType === "car_rental" ? "Devolução" : "Fim"}
                   categoryHint={bookingType}
@@ -2894,6 +2902,7 @@ export default function Home() {
     })));
     setTrips((data || []).map((trip, index) => {
       const totalCents = (trip.bookings || []).reduce((sum, booking) => {
+        if (booking.status === "cancelled") return sum;
         const bookingTotal = booking.payment_kind === "miles"
           ? calculateMilesTotalCents(booking.miles_amount, booking.mile_thousand_cost_cents, booking.fees_cents || 0)
           : (booking.cash_amount_cents || 0) + (booking.fees_cents || 0);
@@ -3073,6 +3082,7 @@ export default function Home() {
       })));
     }
 
+    await supabase.rpc("expire_stale_trip_invitations");
     const [{ data: invitationData, error: invitationError }, { data: authData }] = await Promise.all([
       supabase
         .from("trip_invitations")
@@ -3264,7 +3274,7 @@ export default function Home() {
     await loadTrips(session.user.id);
     setSelectedTripId(stop.tripId);
     setActive("itinerary");
-    setNotice(itemId ? "Item atualizado no roteiro." : "Lugar adicionado ao roteiro.");
+    setNotice(itemId ? "Atividade atualizada no roteiro." : "Atividade adicionada ao roteiro.");
   }
 
   async function importItineraryStops(drafts: ItineraryStopDraft[]) {
@@ -3276,13 +3286,24 @@ export default function Home() {
       const rightMs = Date.parse(`${right}T12:00:00Z`);
       return Math.abs(leftMs - rightMs) / 86400000;
     };
+    const linkedBookings = await supabase
+      .from("itinerary_items")
+      .select("source_booking_id")
+      .not("source_booking_id", "is", null);
+    if (linkedBookings.error) throw linkedBookings.error;
     const importedBookingIds = new Set(
-      itineraryStops.flatMap((stop) => stop.items.map((item) => item.sourceBookingId).filter(Boolean)),
+      (linkedBookings.data || [])
+        .map((row) => row.source_booking_id)
+        .filter((id): id is string => Boolean(id)),
     );
-    const localStops = [...itineraryStops];
+    const localStops = itineraryStops.map((stop) => ({ ...stop, items: [...stop.items] }));
+    let importedCount = 0;
 
     for (const draft of drafts) {
       if (!draft.sourceBookingId || importedBookingIds.has(draft.sourceBookingId)) continue;
+      if (!draft.startsOn || !draft.endsOn) {
+        throw new Error(`Informe o período da hospedagem “${draft.lodgingName || draft.cityName}” antes de importar.`);
+      }
       const city = normalizeCity(draft.cityName);
       const existing = localStops.find((stop) => (
         stop.tripId === draft.tripId
@@ -3310,6 +3331,9 @@ export default function Home() {
             .select("id,updated_at")
             .single();
           if (update.error) throw update.error;
+          existing.startsOn = stopStartsOn;
+          existing.endsOn = stopEndsOn;
+          existing.updatedAt = update.data.updated_at;
         }
       } else {
         const creation = await supabase
@@ -3368,6 +3392,7 @@ export default function Home() {
       });
       if (item.error) throw item.error;
       importedBookingIds.add(draft.sourceBookingId);
+      importedCount += 1;
       if (stopForItem) stopForItem.items.push({
         id: crypto.randomUUID(),
         stopId,
@@ -3392,7 +3417,11 @@ export default function Home() {
     await loadTrips(session.user.id);
     setSelectedTripId(drafts[0].tripId);
     setActive("itinerary");
-    setNotice(`${drafts.length} ${drafts.length === 1 ? "cidade importada" : "cidades importadas"} das hospedagens.`);
+    setNotice(
+      importedCount === 0
+        ? "Essas hospedagens já estavam no roteiro."
+        : `${importedCount} ${importedCount === 1 ? "hospedagem importada" : "hospedagens importadas"} para o roteiro.`,
+    );
   }
 
   async function deleteItineraryStop(stop: ItineraryStop) {
@@ -3608,6 +3637,14 @@ export default function Home() {
 
   async function saveBooking(booking: BookingDraft, bookingId?: string) {
     if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const bookingTrip = trips.find((trip) => trip.id === booking.tripId);
+    if (!bookingTrip) throw new Error("Selecione a viagem desta reserva.");
+    if (!bookingTrip.canEdit) throw new Error("Você não tem permissão para editar esta viagem.");
+    const bookingStart = toDateOnly(booking.startsAt);
+    const bookingEnd = toDateOnly(booking.endsAt) || bookingStart;
+    if (bookingStart && (bookingStart < bookingTrip.startsOn || bookingEnd > bookingTrip.endsOn)) {
+      throw new Error("O período da reserva deve estar dentro das datas da viagem.");
+    }
     const payload = {
       trip_id: booking.tripId,
       category: booking.category,
@@ -4029,8 +4066,30 @@ export default function Home() {
             setDeleteTripBusy(true);
             setDeleteTripError("");
             try {
+              const bookingPaths = reservationItems
+                .filter((reservation) => reservation.tripId === tripToDelete.id)
+                .flatMap((reservation) => reservation.attachments.map((attachment) => attachment.storagePath))
+                .filter(Boolean);
+              const shoppingPaths = shoppingLists
+                .filter((list) => list.tripId === tripToDelete.id)
+                .flatMap((list) => list.items.flatMap((item) => item.images.map((image) => image.storagePath)))
+                .filter(Boolean);
+
               const { error } = await supabase.from("trips").delete().eq("id", tripToDelete.id);
               if (error) throw error;
+
+              if (bookingPaths.length) {
+                const storageRemoval = await supabase.storage.from("booking-attachments").remove(bookingPaths);
+                if (storageRemoval.error) {
+                  console.warn("Falha ao limpar comprovantes após excluir a viagem:", storageRemoval.error);
+                }
+              }
+              if (shoppingPaths.length) {
+                const storageRemoval = await supabase.storage.from("shopping-images").remove(shoppingPaths);
+                if (storageRemoval.error) {
+                  console.warn("Falha ao limpar imagens de compras após excluir a viagem:", storageRemoval.error);
+                }
+              }
 
               const deletedId = tripToDelete.id;
               const deletedTitle = tripToDelete.title;

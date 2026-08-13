@@ -1,6 +1,18 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  BedDouble,
+  BusFront,
+  CircleEllipsis,
+  Landmark,
+  Music2,
+  ShoppingBag,
+  ShoppingCart,
+  Ticket,
+  UtensilsCrossed,
+  type LucideIcon,
+} from "lucide-react";
 import { DateField } from "@/lib/date-field";
 import { SelectField } from "@/lib/select-field";
 import { TimeField } from "@/lib/time-field";
@@ -13,6 +25,8 @@ import {
   inferItineraryCityName,
   itineraryCategoryMeta,
   itineraryStatusMeta,
+  itemTimeOnDate,
+  lodgingDayRole,
   stopItemCounts,
   type ItineraryItem,
   type ItineraryItemCategory,
@@ -53,10 +67,34 @@ type ImportRow = {
   selected: boolean;
 };
 
-const categoryOptions = Object.entries(itineraryCategoryMeta).map(([value, meta]) => ({
-  value,
-  label: meta.label,
-}));
+const itineraryCategoryIcons: Record<ItineraryItemCategory, LucideIcon> = {
+  lodging: BedDouble,
+  restaurant: UtensilsCrossed,
+  supermarket: ShoppingCart,
+  shop: ShoppingBag,
+  attraction: Landmark,
+  activity: Ticket,
+  nightlife: Music2,
+  transport: BusFront,
+  other: CircleEllipsis,
+};
+
+const categoryOptions = (Object.entries(itineraryCategoryMeta) as [
+  ItineraryItemCategory,
+  (typeof itineraryCategoryMeta)[ItineraryItemCategory],
+][]).map(([value, meta]) => {
+  const Icon = itineraryCategoryIcons[value];
+  return {
+    value,
+    label: meta.label,
+    description: meta.description,
+    icon: (
+      <span className={`itinerary-category-option-icon tone-${meta.tone}`}>
+        <Icon size={17} strokeWidth={1.9} />
+      </span>
+    ),
+  };
+});
 
 const statusOptions = Object.entries(itineraryStatusMeta).map(([value, meta]) => ({
   value,
@@ -82,44 +120,59 @@ function itemDayLabel(dateOnly: string) {
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${formatLongDate(dateOnly)}`;
 }
 
+function isGeneratedLodgingDetails(details: string) {
+  const text = details.trim().toLocaleLowerCase("pt-BR");
+  return /check-in às/.test(text) && /check-out às/.test(text);
+}
+
 function ItineraryItemCard({
   item,
   cityName,
+  dateOnly,
   canEdit,
   onEdit,
 }: {
   item: ItineraryItem;
   cityName: string;
+  dateOnly?: string;
   canEdit: boolean;
   onEdit: () => void;
 }) {
   const category = itineraryCategoryMeta[item.category];
+  const CategoryIcon = itineraryCategoryIcons[item.category];
   const status = itineraryStatusMeta[item.status];
   const location = formatItineraryLocation(item, cityName);
-  const timeLabel = item.plannedTime ? item.plannedTime.slice(0, 5) : "";
-  const lodgingPeriod = item.category === "lodging" && item.endsOn
-    ? `Check-in ${timeLabel || "15:00"} · check-out ${item.endsTime?.slice(0, 5) || "11:00"} · ${formatShortDate(item.plannedOn)} → ${formatShortDate(item.endsOn)}`
-    : "";
+  const lodgingRole = dateOnly ? lodgingDayRole(item, dateOnly) : null;
+  const timeLabel = dateOnly ? itemTimeOnDate(item, dateOnly) : (item.plannedTime ? item.plannedTime.slice(0, 5) : "");
+  const lodgingRoleLabel = lodgingRole === "check-in"
+    ? "Check-in"
+    : lodgingRole === "check-out"
+      ? "Check-out"
+      : lodgingRole === "both"
+        ? "Check-in e out"
+        : "";
+  const details = item.details && !isGeneratedLodgingDetails(item.details) ? item.details : "";
   const body = (
     <>
       <div className="itinerary-item-primary">
         <h4 className="itinerary-item-title">{item.title}</h4>
+        <span className="itinerary-cat-chip">{category.label}</span>
+        {lodgingRoleLabel ? <span className={`itinerary-lodging-role ${lodgingRole}`}>{lodgingRoleLabel}</span> : null}
         <span className={`itinerary-status ${status.tone}`}>{status.label}</span>
       </div>
       {location ? <p className="itinerary-location">{location}</p> : null}
-      {lodgingPeriod ? <p className="itinerary-item-period">{lodgingPeriod}</p> : null}
-      {item.details ? <p className="itinerary-item-details">{item.details}</p> : null}
+      {details ? <p className="itinerary-item-details">{details}</p> : null}
     </>
   );
 
   return (
-    <article className={`itinerary-item-card tone-${category.tone}${canEdit ? " is-interactive" : ""}`}>
-      <div className="itinerary-item-time" title={timeLabel ? "Horário planejado" : "Sem horário"}>
-        {timeLabel ? <time dateTime={item.plannedTime}>{timeLabel}</time> : <span className="itinerary-item-time-empty">—</span>}
+    <article className={`itinerary-item-card tone-${category.tone}${lodgingRole ? ` lodging-${lodgingRole}` : ""}${canEdit ? " is-interactive" : ""}`} data-category={item.category}>
+      <div className="itinerary-item-time" title={timeLabel ? (lodgingRole === "check-out" ? "Horário de check-out" : lodgingRole ? "Horário de check-in" : "Horário planejado") : "Sem horário"}>
+        {timeLabel ? <time dateTime={timeLabel}>{timeLabel}</time> : <span className="itinerary-item-time-empty">—</span>}
       </div>
       <span className="itinerary-item-rail" aria-hidden="true" />
-      <span className={`itinerary-item-icon ${category.tone}`} title={category.label} aria-hidden="true">
-        {category.icon}
+      <span className={`itinerary-item-icon tone-${category.tone}`} title={category.label} aria-hidden="true">
+        <CategoryIcon size={16} strokeWidth={1.9} />
       </span>
       {canEdit ? (
         <button type="button" className="itinerary-item-hit" onClick={onEdit} aria-label={`Editar ${item.title}`}>
@@ -197,7 +250,7 @@ export function ItineraryView({
         <div className="empty-route" aria-hidden="true"><span /><i /><b /></div>
         <p className="eyebrow">PRIMEIRO O DESTINO</p>
         <h2>Crie uma viagem<br />para montar seu roteiro.</h2>
-        <p>As cidades, datas e lugares ficarão organizados dentro de cada viagem.</p>
+        <p>As cidades, datas e atividades ficarão organizadas dentro de cada viagem.</p>
       </section>
     );
   }
@@ -236,7 +289,7 @@ export function ItineraryView({
           <p>{activeTrip.destination}</p>
           <div className="itinerary-hero-meta">
             <span><strong>{tripStops.length}</strong> {tripStops.length === 1 ? "cidade" : "cidades"}</span>
-            <span><strong>{totalItems}</strong> {totalItems === 1 ? "lugar salvo" : "lugares salvos"}</span>
+            <span><strong>{totalItems}</strong> {totalItems === 1 ? "atividade" : "atividades"}</span>
             <span><strong>{scheduledItems}</strong> com data definida</span>
           </div>
         </div>
@@ -333,7 +386,7 @@ export function ItineraryView({
                         <span>{stopDurationLabel(stop)}</span>
                         {(scheduled > 0 || ideas > 0) && (
                           <span>
-                            {scheduled > 0 ? `${scheduled} ${scheduled === 1 ? "parada" : "paradas"}` : ""}
+                            {scheduled > 0 ? `${scheduled} ${scheduled === 1 ? "atividade" : "atividades"}` : ""}
                             {scheduled > 0 && ideas > 0 ? " · " : ""}
                             {ideas > 0 ? `${ideas} ${ideas === 1 ? "ideia" : "ideias"}` : ""}
                           </span>
@@ -350,7 +403,7 @@ export function ItineraryView({
                             Editar cidade
                           </button>
                           <button type="button" className="primary-button" onClick={() => openNewItem()}>
-                            <span>＋</span> Adicionar lugar
+                            <span>＋</span> Adicionar atividade
                           </button>
                         </>
                       )}
@@ -368,7 +421,7 @@ export function ItineraryView({
                             <span className="itinerary-day-count">
                               {day.items.length === 0
                                 ? "Livre"
-                                : `${day.items.length} ${day.items.length === 1 ? "parada" : "paradas"}`}
+                                : `${day.items.length} ${day.items.length === 1 ? "atividade" : "atividades"}`}
                             </span>
                             {stop.canEdit && (
                               <button
@@ -376,7 +429,7 @@ export function ItineraryView({
                                 className="itinerary-day-add"
                                 onClick={() => openNewItem(day.dateOnly)}
                               >
-                                + neste dia
+                                + atividade
                               </button>
                             )}
                           </header>
@@ -384,9 +437,10 @@ export function ItineraryView({
                             <div className="itinerary-day-items">
                               {day.items.map((item) => (
                                 <ItineraryItemCard
-                                  key={item.id}
+                                  key={`${item.id}:${day.dateOnly}`}
                                   item={item}
                                   cityName={stop.cityName}
+                                  dateOnly={day.dateOnly}
                                   canEdit={stop.canEdit}
                                   onEdit={() => openDialog({ kind: "item", trip: activeTrip, stop, item })}
                                 />
@@ -397,7 +451,7 @@ export function ItineraryView({
                               <p>Nada planejado neste dia</p>
                               {stop.canEdit && (
                                 <button type="button" onClick={() => openNewItem(day.dateOnly)}>
-                                  Adicionar parada
+                                  Adicionar atividade
                                 </button>
                               )}
                             </div>
@@ -512,8 +566,8 @@ export function ItineraryDialog({
       ? dialog.lodgings.map((lodging) => ({
         sourceBookingId: lodging.id,
         cityName: inferItineraryCityName(lodging.title),
-        startsOn: lodging.startsOn || dialog.trip.startsOn,
-        endsOn: lodging.endsOn || lodging.startsOn || dialog.trip.endsOn,
+        startsOn: lodging.startsOn || "",
+        endsOn: lodging.endsOn || lodging.startsOn || "",
         provider: lodging.provider,
         lodgingName: lodging.lodgingName || lodging.title,
         lodgingType: lodging.lodgingType || lodging.provider || "Hospedagem",
@@ -522,7 +576,7 @@ export function ItineraryDialog({
         checkInTime: lodging.checkInTime || "15:00",
         checkOutTime: lodging.checkOutTime || "11:00",
         attachmentName: lodging.attachmentName,
-        selected: true,
+        selected: Boolean(lodging.startsOn && (lodging.endsOn || lodging.startsOn)),
       }))
       : [],
   );
@@ -549,7 +603,7 @@ export function ItineraryDialog({
       sourceBookingId: dialog.stop?.sourceBookingId || null,
       position: dialog.stop?.position || 0,
     };
-    const validationError = validateItineraryStop(draft, dialog.trip);
+    const validationError = validateItineraryStop(draft, dialog.trip, dialog.stop?.items);
     if (validationError) {
       setError(validationError);
       return;
@@ -597,7 +651,7 @@ export function ItineraryDialog({
       await saveItem(draft, dialog.item?.id, dialog.item?.updatedAt);
       close();
     } catch (cause) {
-      setError(explainAppError(cause, "Não foi possível salvar o item."));
+      setError(explainAppError(cause, "Não foi possível salvar a atividade."));
     } finally {
       setBusy(false);
     }
@@ -666,7 +720,7 @@ export function ItineraryDialog({
   const modalTitle = dialog.kind === "stop"
     ? dialog.stop ? "Editar cidade" : "Adicionar cidade"
     : dialog.kind === "item"
-      ? dialog.item ? "Editar lugar" : "Adicionar ao roteiro"
+      ? dialog.item ? "Editar atividade" : "Adicionar atividade"
       : "Importar hospedagens";
 
   return (
@@ -726,7 +780,7 @@ export function ItineraryDialog({
                     if (confirmDelete) void performDelete();
                     else setConfirmDelete(true);
                   }}>
-                    {confirmDelete ? `Confirmar exclusão (${dialog.stop.items.length} itens)` : "Excluir cidade"}
+                    {confirmDelete ? `Confirmar exclusão (${dialog.stop.items.length} atividades)` : "Excluir cidade"}
                   </button>
                 )}
                 <span className="modal-actions-spacer" />
@@ -752,11 +806,11 @@ export function ItineraryDialog({
                       if (!plannedTime) setPlannedTime("15:00");
                       if (!itemEndsTime) setItemEndsTime("11:00");
                     }
-                  }} options={categoryOptions} aria-label="Categoria do item" />
+                  }} options={categoryOptions} aria-label="Categoria da atividade" />
                 </div>
                 <label className="field">
                   <span className="field-label">Nome</span>
-                  <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={category === "lodging" ? "Ex.: Hotel ou apartamento reservado" : category === "restaurant" ? "Ex.: Franklin Barbecue" : category === "shop" ? "Ex.: The Domain" : "Ex.: Museu de Arte"} maxLength={160} autoFocus required />
+                  <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={itineraryCategoryMeta[category].placeholder} maxLength={160} autoFocus required />
                 </label>
                 <div className="form-grid">
                   <div className="field">
@@ -798,7 +852,7 @@ export function ItineraryDialog({
                 )}
                 <div className="field">
                   <span className="field-label" id="itinerary-item-status-label">Status</span>
-                  <SelectField value={status} onChange={(next) => setStatus(next as ItineraryItemStatus)} options={statusOptions} aria-label="Status do item" />
+                  <SelectField value={status} onChange={(next) => setStatus(next as ItineraryItemStatus)} options={statusOptions} aria-label="Status da atividade" />
                 </div>
               </section>
 
@@ -837,12 +891,12 @@ export function ItineraryDialog({
                     if (confirmDelete) void performDelete();
                     else setConfirmDelete(true);
                   }}>
-                    {confirmDelete ? "Confirmar exclusão" : "Excluir item"}
+                    {confirmDelete ? "Confirmar exclusão" : "Excluir atividade"}
                   </button>
                 )}
                 <span className="modal-actions-spacer" />
                 <button type="button" className="secondary-button" onClick={close} disabled={busy}>Cancelar</button>
-                <button className="primary-button" disabled={busy}>{busy ? "Salvando…" : isEditing ? "Salvar alterações" : "Adicionar ao roteiro"}</button>
+                <button className="primary-button" disabled={busy}>{busy ? "Salvando…" : isEditing ? "Salvar alterações" : "Adicionar atividade"}</button>
               </div>
             </form>
           )}
@@ -852,7 +906,7 @@ export function ItineraryDialog({
               <div className="itinerary-import-intro">
                 <span aria-hidden="true">⌂</span>
                 <div>
-                  <strong>Cada hospedagem vira um item do roteiro.</strong>
+                  <strong>Cada hospedagem entra no roteiro.</strong>
                   <p>Hospedagens da mesma cidade ficam na mesma etapa, cada uma com check-in, check-out e rota próprios.</p>
                 </div>
               </div>
@@ -863,6 +917,7 @@ export function ItineraryDialog({
                       <input
                         type="checkbox"
                         checked={row.selected}
+                        disabled={!row.startsOn || !row.endsOn}
                         onChange={(event) => setImportRows((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, selected: event.target.checked } : item))}
                       />
                       <span aria-hidden="true">✓</span>
@@ -886,10 +941,16 @@ export function ItineraryDialog({
                       )}
                     </div>
                     <div className="itinerary-import-dates">
-                      <span>{formatShortDate(row.startsOn)}</span>
-                      <b>→</b>
-                      <span>{formatShortDate(row.endsOn)}</span>
-                      <small>in {row.checkInTime} · out {row.checkOutTime}</small>
+                      {row.startsOn && row.endsOn ? (
+                        <>
+                          <span>{formatShortDate(row.startsOn)}</span>
+                          <b>→</b>
+                          <span>{formatShortDate(row.endsOn)}</span>
+                          <small>in {row.checkInTime} · out {row.checkOutTime}</small>
+                        </>
+                      ) : (
+                        <small>Sem data na reserva — complete o período em Custos antes de importar.</small>
+                      )}
                     </div>
                   </article>
                 ))}

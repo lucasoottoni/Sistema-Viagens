@@ -26,6 +26,8 @@ type DateRangeFieldProps = {
   startRequired?: boolean;
   endRequired?: boolean;
   allowSameDay?: boolean;
+  min?: string;
+  max?: string;
   startLabel?: string;
   endLabel?: string;
   /** Used for the period hint under the control (noites/dias). */
@@ -43,6 +45,8 @@ function MonthGrid({
   hoverDate,
   selectingEnd,
   allowSameDay,
+  min,
+  max,
   onSelect,
   onHover,
 }: {
@@ -53,6 +57,8 @@ function MonthGrid({
   hoverDate: string;
   selectingEnd: boolean;
   allowSameDay: boolean;
+  min?: string;
+  max?: string;
   onSelect: (dateOnly: string) => void;
   onHover: (dateOnly: string) => void;
 }) {
@@ -72,7 +78,8 @@ function MonthGrid({
       && dateOnly < previewEnd,
     );
     const isPreviewEnd = Boolean(selectingEnd && startValue && hoverDate === dateOnly && hoverDate >= startValue);
-    const disabled = Boolean(selectingEnd && startValue && (
+    const outOfBounds = Boolean((min && dateOnly < min) || (max && dateOnly > max));
+    const disabled = outOfBounds || Boolean(selectingEnd && startValue && (
       allowSameDay ? dateOnly < startValue : dateOnly <= startValue
     ));
     return [
@@ -95,9 +102,10 @@ function MonthGrid({
       <div className="range-grid">
         {cells.map((cell, index) => {
           if (!cell) return <span key={`e-${year}-${monthIndex}-${index}`} className="range-day empty" />;
-          const disabled = Boolean(selectingEnd && startValue && (
-            allowSameDay ? cell < startValue : cell <= startValue
-          ));
+          const disabled = Boolean((min && cell < min) || (max && cell > max))
+            || Boolean(selectingEnd && startValue && (
+              allowSameDay ? cell < startValue : cell <= startValue
+            ));
           return (
             <button
               key={cell}
@@ -126,6 +134,8 @@ export function DateRangeField({
   startRequired,
   endRequired,
   allowSameDay = true,
+  min,
+  max,
   startLabel = "Início",
   endLabel = "Fim",
   categoryHint,
@@ -211,6 +221,7 @@ export function DateRangeField({
   }, [open]);
 
   function selectDay(dateOnly: string) {
+    if ((min && dateOnly < min) || (max && dateOnly > max)) return;
     if (!selectingEnd || !startValue) {
       onChange({ start: dateOnly, end: "" });
       setSelectingEnd(true);
@@ -322,6 +333,8 @@ export function DateRangeField({
               hoverDate={hoverDate}
               selectingEnd={selectingEnd || Boolean(startValue && !endValue)}
               allowSameDay={allowSameDay}
+              min={min}
+              max={max}
               onSelect={selectDay}
               onHover={setHoverDate}
             />
@@ -334,6 +347,8 @@ export function DateRangeField({
                 hoverDate={hoverDate}
                 selectingEnd={selectingEnd || Boolean(startValue && !endValue)}
                 allowSameDay={allowSameDay}
+                min={min}
+                max={max}
                 onSelect={selectDay}
                 onHover={setHoverDate}
               />

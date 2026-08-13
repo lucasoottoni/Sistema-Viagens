@@ -64,7 +64,10 @@ As migrações estão em `supabase/migrations/`:
 - `202607290001_shopping.sql` e `202607290002_shopping_currency.sql`: listas de
   compras, imagens privadas, fontes e moedas;
 - `202608110001_trip_edit_integrity.sql`: protege propriedade e datas do roteiro
-  durante a edição de viagens.
+  durante a edição de viagens;
+- `202608120001` a `202608120003`: hospedagem como item do roteiro;
+- `202608130001_integrity_invites_and_periods.sql`: congela e-mail do perfil,
+  expira convites e impede reservas/itens fora do período.
 
 Consulte `AI_PROJECT_CONTEXT.local.md` para saber quais migrações já foram
 aplicadas no projeto Supabase conectado.

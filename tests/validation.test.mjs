@@ -84,6 +84,15 @@ test("validates booking periods and payment values", () => {
     validateBookingInput({ ...validBooking, cashRaw: "-10", cashAmountCents: -1000 }),
     "O valor da reserva não pode ser negativo.",
   );
+  assert.equal(
+    validateBookingInput({
+      ...validBooking,
+      endsOn: "2026-11-25",
+      tripStartsOn: "2026-11-02",
+      tripEndsOn: "2026-11-20",
+    }),
+    "O período da reserva deve estar dentro das datas da viagem.",
+  );
 });
 
 test("validates miles and attachments", () => {
@@ -139,6 +148,14 @@ test("turns database diagnostics into actionable messages", () => {
   assert.equal(
     explainAppError({ code: "P0001", message: "As etapas do roteiro devem permanecer dentro do período da viagem" }, "Falha"),
     "Ajuste primeiro as cidades do roteiro que ficariam fora do novo período da viagem.",
+  );
+  assert.equal(
+    explainAppError({ code: "P0001", message: "As reservas devem permanecer dentro do período da viagem" }, "Falha"),
+    "Ajuste primeiro as reservas que ficariam fora do novo período da viagem.",
+  );
+  assert.equal(
+    explainAppError({ code: "23505", message: "duplicate key itinerary_items_one_source_booking" }, "Falha"),
+    "Essa hospedagem já foi importada para o roteiro.",
   );
 });
 
