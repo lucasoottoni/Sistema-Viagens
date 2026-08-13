@@ -2,6 +2,7 @@ import { eachDateOnly } from "./dates.ts";
 import { validateExternalUrl } from "./validation.ts";
 
 export type ItineraryItemCategory =
+  | "lodging"
   | "restaurant"
   | "shop"
   | "attraction"
@@ -19,6 +20,9 @@ export type ItineraryItem = {
   title: string;
   plannedOn: string;
   plannedTime: string;
+  endsOn: string;
+  endsTime: string;
+  sourceBookingId: string | null;
   locationName: string;
   address: string;
   mapUrl: string;
@@ -61,6 +65,14 @@ export type ItineraryLodging = {
   title: string;
   startsOn: string;
   endsOn: string;
+  provider: string;
+  lodgingName: string;
+  lodgingType: string;
+  lodgingAddress: string;
+  lodgingMapUrl: string;
+  checkInTime: string;
+  checkOutTime: string;
+  attachmentName: string;
 };
 
 export type ItineraryStopDraft = {
@@ -72,6 +84,12 @@ export type ItineraryStopDraft = {
   endsOn: string;
   notes: string;
   sourceBookingId?: string | null;
+  lodgingName?: string;
+  lodgingType?: string;
+  lodgingAddress?: string;
+  lodgingMapUrl?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
   position?: number;
 };
 
@@ -81,6 +99,9 @@ export type ItineraryItemDraft = {
   title: string;
   plannedOn: string;
   plannedTime: string;
+  endsOn: string;
+  endsTime: string;
+  sourceBookingId?: string | null;
   locationName: string;
   address: string;
   mapUrl: string;
@@ -94,6 +115,7 @@ export const itineraryCategoryMeta: Record<
   ItineraryItemCategory,
   { label: string; icon: string; tone: string }
 > = {
+  lodging: { label: "Hospedagem", icon: "⌂", tone: "green" },
   restaurant: { label: "Restaurante", icon: "⌑", tone: "coral" },
   shop: { label: "Loja", icon: "◇", tone: "gold" },
   attraction: { label: "Lugar", icon: "◎", tone: "green" },
@@ -135,6 +157,13 @@ export function validateItineraryStop(
   if (draft.region.trim().length > 120) return "O estado ou região deve ter no máximo 120 caracteres.";
   if (draft.country.trim().length > 120) return "O país deve ter no máximo 120 caracteres.";
   if (draft.notes.trim().length > 2000) return "As observações devem ter no máximo 2.000 caracteres.";
+  if ((draft.lodgingName || "").trim().length > 200) return "O nome da acomodação deve ter no máximo 200 caracteres.";
+  if ((draft.lodgingType || "").trim().length > 80) return "O tipo da acomodação deve ter no máximo 80 caracteres.";
+  if ((draft.lodgingAddress || "").trim().length > 500) return "O endereço da acomodação deve ter no máximo 500 caracteres.";
+  const lodgingMapError = validateExternalUrl(draft.lodgingMapUrl || "");
+  if (lodgingMapError) return `Mapa da acomodação: ${lodgingMapError}`;
+  if (draft.checkInTime && !/^\d{2}:\d{2}$/.test(draft.checkInTime)) return "O horário de check-in é inválido.";
+  if (draft.checkOutTime && !/^\d{2}:\d{2}$/.test(draft.checkOutTime)) return "O horário de check-out é inválido.";
   return null;
 }
 
@@ -147,6 +176,17 @@ export function validateItineraryItem(
   if (draft.plannedOn && (draft.plannedOn < stop.startsOn || draft.plannedOn > stop.endsOn)) {
     return "A data deve estar dentro do período desta cidade.";
   }
+  if (draft.endsOn && (draft.endsOn < stop.startsOn || draft.endsOn > stop.endsOn)) {
+    return "A data final deve estar dentro do período desta cidade.";
+  }
+  if (draft.endsOn && draft.plannedOn && draft.endsOn < draft.plannedOn) {
+    return "A data final não pode ser anterior à data inicial.";
+  }
+  if (draft.category === "lodging" && (!draft.plannedOn || !draft.endsOn)) {
+    return "Informe as datas de check-in e check-out da hospedagem.";
+  }
+  if (draft.plannedTime && !/^\d{2}:\d{2}$/.test(draft.plannedTime)) return "O horário inicial é inválido.";
+  if (draft.endsTime && !/^\d{2}:\d{2}$/.test(draft.endsTime)) return "O horário final é inválido.";
   if (draft.locationName.trim().length > 160) return "O nome do local deve ter no máximo 160 caracteres.";
   if (draft.address.trim().length > 500) return "O endereço deve ter no máximo 500 caracteres.";
   if (draft.details.trim().length > 4000) return "Os detalhes devem ter no máximo 4.000 caracteres.";

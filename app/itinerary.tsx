@@ -42,6 +42,14 @@ type ImportRow = {
   cityName: string;
   startsOn: string;
   endsOn: string;
+  provider: string;
+  lodgingName: string;
+  lodgingType: string;
+  lodgingAddress: string;
+  lodgingMapUrl: string;
+  checkInTime: string;
+  checkOutTime: string;
+  attachmentName: string;
   selected: boolean;
 };
 
@@ -89,6 +97,9 @@ function ItineraryItemCard({
   const status = itineraryStatusMeta[item.status];
   const location = formatItineraryLocation(item, cityName);
   const timeLabel = item.plannedTime ? item.plannedTime.slice(0, 5) : "";
+  const lodgingPeriod = item.category === "lodging" && item.endsOn
+    ? `Check-in ${timeLabel || "15:00"} · check-out ${item.endsTime?.slice(0, 5) || "11:00"} · ${formatShortDate(item.plannedOn)} → ${formatShortDate(item.endsOn)}`
+    : "";
   const body = (
     <>
       <div className="itinerary-item-primary">
@@ -96,6 +107,7 @@ function ItineraryItemCard({
         <span className={`itinerary-status ${status.tone}`}>{status.label}</span>
       </div>
       {location ? <p className="itinerary-location">{location}</p> : null}
+      {lodgingPeriod ? <p className="itinerary-item-period">{lodgingPeriod}</p> : null}
       {item.details ? <p className="itinerary-item-details">{item.details}</p> : null}
     </>
   );
@@ -119,7 +131,7 @@ function ItineraryItemCard({
       <div className="itinerary-item-links">
         {item.mapUrl ? (
           <a className="itinerary-action-chip" href={item.mapUrl} target="_blank" rel="noopener noreferrer">
-            Ver no mapa ↗
+            {item.category === "lodging" ? "Traçar rota ↗" : "Ver no mapa ↗"}
           </a>
         ) : null}
         {item.externalUrl ? (
@@ -162,7 +174,7 @@ export function ItineraryView({
     [activeTrip, stops],
   );
   const importedBookingIds = useMemo(
-    () => new Set(tripStops.map((stop) => stop.sourceBookingId).filter(Boolean)),
+    () => new Set(tripStops.flatMap((stop) => stop.items.map((item) => item.sourceBookingId).filter(Boolean))),
     [tripStops],
   );
   const lodgingSuggestions = useMemo(
@@ -305,9 +317,7 @@ export function ItineraryView({
             const { days, undated } = groupStopSchedule(stop);
             const { scheduled, ideas } = stopItemCounts(stop.items);
             const location = stopLocationLabel(stop);
-            const lodging = stop.sourceBookingId
-              ? lodgings.find((candidate) => candidate.id === stop.sourceBookingId) || null
-              : null;
+            const lodgingItems = stop.items.filter((item) => item.category === "lodging");
             const openNewItem = (plannedOn?: string) =>
               openDialog({ kind: "item", trip: activeTrip, stop, defaultPlannedOn: plannedOn });
             return (
@@ -328,7 +338,7 @@ export function ItineraryView({
                             {ideas > 0 ? `${ideas} ${ideas === 1 ? "ideia" : "ideias"}` : ""}
                           </span>
                         )}
-                        {stop.sourceBookingId && <span className="imported-stop-badge">⌂ Hospedagem</span>}
+                        {lodgingItems.length > 0 && <span className="imported-stop-badge">⌂ {lodgingItems.length} {lodgingItems.length === 1 ? "hospedagem" : "hospedagens"}</span>}
                       </div>
                       <h3>{stop.cityName}</h3>
                       {location && <p>{location}</p>}
@@ -350,8 +360,6 @@ export function ItineraryView({
 
                   <div className="itinerary-days">
                     {days.map((day) => {
-                      const isArrival = day.dateOnly === stop.startsOn;
-                      const isDeparture = day.dateOnly === stop.endsOn;
                       return (
                         <section className="itinerary-day" key={day.dateOnly}>
                           <header className="itinerary-day-header">
@@ -372,24 +380,6 @@ export function ItineraryView({
                               </button>
                             )}
                           </header>
-                          {lodging && (isArrival || isDeparture) && (
-                            <div className="itinerary-day-anchors">
-                              {isArrival && (
-                                <p className="itinerary-day-anchor">
-                                  <span aria-hidden="true">⌂</span>
-                                  <strong>Check-in</strong>
-                                  {lodging.title}
-                                </p>
-                              )}
-                              {isDeparture && (
-                                <p className="itinerary-day-anchor">
-                                  <span aria-hidden="true">⌂</span>
-                                  <strong>Check-out</strong>
-                                  {lodging.title}
-                                </p>
-                              )}
-                            </div>
-                          )}
                           {day.items.length ? (
                             <div className="itinerary-day-items">
                               {day.items.map((item) => (
@@ -496,6 +486,12 @@ export function ItineraryDialog({
   const [plannedTime, setPlannedTime] = useState(
     dialog.kind === "item" ? dialog.item?.plannedTime.slice(0, 5) || "" : "",
   );
+  const [itemEndsOn, setItemEndsOn] = useState(
+    dialog.kind === "item" ? dialog.item?.endsOn || "" : "",
+  );
+  const [itemEndsTime, setItemEndsTime] = useState(
+    dialog.kind === "item" ? dialog.item?.endsTime.slice(0, 5) || "11:00" : "11:00",
+  );
   const [locationName, setLocationName] = useState(
     dialog.kind === "item" ? dialog.item?.locationName || "" : "",
   );
@@ -518,6 +514,14 @@ export function ItineraryDialog({
         cityName: inferItineraryCityName(lodging.title),
         startsOn: lodging.startsOn || dialog.trip.startsOn,
         endsOn: lodging.endsOn || lodging.startsOn || dialog.trip.endsOn,
+        provider: lodging.provider,
+        lodgingName: lodging.lodgingName || lodging.title,
+        lodgingType: lodging.lodgingType || lodging.provider || "Hospedagem",
+        lodgingAddress: lodging.lodgingAddress,
+        lodgingMapUrl: lodging.lodgingMapUrl,
+        checkInTime: lodging.checkInTime || "15:00",
+        checkOutTime: lodging.checkOutTime || "11:00",
+        attachmentName: lodging.attachmentName,
         selected: true,
       }))
       : [],
@@ -571,6 +575,9 @@ export function ItineraryDialog({
       title: title.trim(),
       plannedOn,
       plannedTime,
+      endsOn: itemEndsOn,
+      endsTime: itemEndsTime,
+      sourceBookingId: dialog.item?.sourceBookingId || null,
       locationName: locationName.trim(),
       address: address.trim(),
       mapUrl: mapUrl.trim(),
@@ -611,8 +618,14 @@ export function ItineraryDialog({
       country: "",
       startsOn: row.startsOn,
       endsOn: row.endsOn,
-      notes: "",
+      notes: row.attachmentName ? `Comprovante: ${row.attachmentName}` : "",
       sourceBookingId: row.sourceBookingId,
+      lodgingName: row.lodgingName.trim(),
+      lodgingType: row.lodgingType.trim(),
+      lodgingAddress: row.lodgingAddress.trim(),
+      lodgingMapUrl: row.lodgingMapUrl.trim(),
+      checkInTime: row.checkInTime || "15:00",
+      checkOutTime: row.checkOutTime || "11:00",
       position: index,
     }));
     for (const draft of drafts) {
@@ -732,22 +745,29 @@ export function ItineraryDialog({
                 </header>
                 <div className="field">
                   <span className="field-label" id="itinerary-item-category-label">Categoria</span>
-                  <SelectField value={category} onChange={(next) => setCategory(next as ItineraryItemCategory)} options={categoryOptions} aria-label="Categoria do item" />
+                  <SelectField value={category} onChange={(next) => {
+                    const nextCategory = next as ItineraryItemCategory;
+                    setCategory(nextCategory);
+                    if (nextCategory === "lodging") {
+                      if (!plannedTime) setPlannedTime("15:00");
+                      if (!itemEndsTime) setItemEndsTime("11:00");
+                    }
+                  }} options={categoryOptions} aria-label="Categoria do item" />
                 </div>
                 <label className="field">
                   <span className="field-label">Nome</span>
-                  <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={category === "restaurant" ? "Ex.: Franklin Barbecue" : category === "shop" ? "Ex.: The Domain" : "Ex.: Museu de Arte"} maxLength={160} autoFocus required />
+                  <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={category === "lodging" ? "Ex.: Hotel ou apartamento reservado" : category === "restaurant" ? "Ex.: Franklin Barbecue" : category === "shop" ? "Ex.: The Domain" : "Ex.: Museu de Arte"} maxLength={160} autoFocus required />
                 </label>
                 <div className="form-grid">
                   <div className="field">
-                    <span className="field-label">Data (opcional)</span>
+                    <span className="field-label">{category === "lodging" ? "Check-in (data)" : "Data (opcional)"}</span>
                     <DateField value={plannedOn} onChange={(next) => {
                       setPlannedOn(next);
                       if (!next) setPlannedTime("");
                     }} min={dialog.stop.startsOn} max={dialog.stop.endsOn} allowClear aria-label="Data planejada" />
                   </div>
                   <div className="field">
-                    <span className="field-label">Horário (opcional)</span>
+                    <span className="field-label">{category === "lodging" ? "Horário de check-in" : "Horário (opcional)"}</span>
                     <TimeField
                       value={plannedTime}
                       onChange={setPlannedTime}
@@ -757,6 +777,25 @@ export function ItineraryDialog({
                     />
                   </div>
                 </div>
+                {category === "lodging" && (
+                  <div className="form-grid">
+                    <div className="field">
+                      <span className="field-label">Check-out (data)</span>
+                      <DateField
+                        value={itemEndsOn}
+                        onChange={setItemEndsOn}
+                        min={plannedOn || dialog.stop.startsOn}
+                        max={dialog.stop.endsOn}
+                        aria-label="Data de check-out"
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <span className="field-label">Horário de check-out</span>
+                      <TimeField value={itemEndsTime} onChange={setItemEndsTime} aria-label="Horário de check-out" />
+                    </div>
+                  </div>
+                )}
                 <div className="field">
                   <span className="field-label" id="itinerary-item-status-label">Status</span>
                   <SelectField value={status} onChange={(next) => setStatus(next as ItineraryItemStatus)} options={statusOptions} aria-label="Status do item" />
@@ -813,8 +852,8 @@ export function ItineraryDialog({
               <div className="itinerary-import-intro">
                 <span aria-hidden="true">⌂</span>
                 <div>
-                  <strong>As datas já vêm das suas hospedagens.</strong>
-                  <p>Confirme ou corrija o nome da cidade antes de importar. A reserva original não será alterada.</p>
+                  <strong>Cada hospedagem vira um item do roteiro.</strong>
+                  <p>Hospedagens da mesma cidade ficam na mesma etapa, cada uma com check-in, check-out e rota próprios.</p>
                 </div>
               </div>
               <div className="itinerary-import-list">
@@ -837,10 +876,20 @@ export function ItineraryDialog({
                         onChange={(event) => setImportRows((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, cityName: event.target.value } : item))}
                       />
                     </label>
+                    <div className="itinerary-import-lodging-details">
+                      <strong>{row.lodgingName || row.cityName}</strong>
+                      <span>{row.lodgingType || row.provider || "Hospedagem"}</span>
+                      {row.lodgingAddress && <small>{row.lodgingAddress}</small>}
+                      {row.attachmentName && <small>Comprovante: {row.attachmentName}</small>}
+                      {row.lodgingMapUrl && (
+                        <a href={row.lodgingMapUrl} target="_blank" rel="noopener noreferrer">Abrir localização ↗</a>
+                      )}
+                    </div>
                     <div className="itinerary-import-dates">
                       <span>{formatShortDate(row.startsOn)}</span>
                       <b>→</b>
                       <span>{formatShortDate(row.endsOn)}</span>
+                      <small>in {row.checkInTime} · out {row.checkOutTime}</small>
                     </div>
                   </article>
                 ))}
@@ -849,7 +898,7 @@ export function ItineraryDialog({
               <div className="modal-actions">
                 <button type="button" className="secondary-button" onClick={close} disabled={busy}>Cancelar</button>
                 <button className="primary-button" disabled={busy}>
-                  {busy ? "Importando…" : `Importar ${importRows.filter((row) => row.selected).length} cidades`}
+                  {busy ? "Importando…" : `Importar ${importRows.filter((row) => row.selected).length} ${importRows.filter((row) => row.selected).length === 1 ? "hospedagem" : "hospedagens"}`}
                 </button>
               </div>
             </form>

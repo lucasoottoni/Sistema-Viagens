@@ -60,6 +60,7 @@ type View = "dashboard" | "trips" | "bookings" | "itinerary" | "shopping" | "inv
 type Modal = "trip" | "booking" | "invite" | null;
 type OpenModal = (modal: Exclude<Modal, null>, tripId?: string, bookingId?: string) => void;
 type FormDrafts = Record<string, Record<string, string>>;
+type TripStatus = "draft" | "planning" | "confirmed" | "completed" | "cancelled";
 
 const FORM_DRAFTS_KEY = "partiu:form-drafts";
 const EMPTY_FORM_DRAFTS: FormDrafts = { trip: {}, "booking:new": {}, invite: {} };
@@ -92,21 +93,28 @@ type Trip = {
   id: string;
   title: string;
   destination: string;
+  description: string;
   dates: string;
-  status: "Planejando" | "Confirmada" | "Concluída";
+  status: "Rascunho" | "Planejando" | "Confirmada" | "Concluída" | "Cancelada";
+  statusKey: TripStatus;
+  budgetCents: number | null;
   total: number;
   accent: string;
   startsOn: string;
   endsOn: string;
+  updatedAt: string;
   travelerCount: number;
   canEdit: boolean;
+  isOwner: boolean;
 };
 
 type TripDraft = {
   title: string;
   destination: string;
+  description: string;
   startsOn: string;
   endsOn: string;
+  status: TripStatus;
   budgetCents: number | null;
 };
 
@@ -324,9 +332,36 @@ const BOOKING_CATEGORY_OPTIONS = [
   { value: "car_rental", label: "Carro" },
   { value: "insurance", label: "Seguro" },
   { value: "fuel", label: "Combustível" },
+  { value: "food", label: "Alimentação" },
   { value: "activity", label: "Passeio" },
+  { value: "transport", label: "Transporte" },
+  { value: "toll", label: "Pedágio" },
+  { value: "parking", label: "Estacionamento" },
+  { value: "connectivity", label: "Internet / chip" },
+  { value: "baggage", label: "Bagagem" },
+  { value: "visa", label: "Visto" },
   { value: "other", label: "Outro" },
 ] as const;
+
+const TRIP_STATUS_OPTIONS: { value: TripStatus; label: Trip["status"]; description: string }[] = [
+  { value: "draft", label: "Rascunho", description: "Ainda definindo datas e detalhes" },
+  { value: "planning", label: "Planejando", description: "Montando reservas e roteiro" },
+  { value: "confirmed", label: "Confirmada", description: "Viagem pronta para acontecer" },
+  { value: "completed", label: "Concluída", description: "Viagem já realizada" },
+  { value: "cancelled", label: "Cancelada", description: "Viagem que não será realizada" },
+];
+
+function tripStatusLabel(status: string): Trip["status"] {
+  return TRIP_STATUS_OPTIONS.find((option) => option.value === status)?.label || "Planejando";
+}
+
+function tripStatusTone(status: TripStatus) {
+  if (status === "draft") return "draft";
+  if (status === "planning") return "planning";
+  if (status === "confirmed") return "confirmed";
+  if (status === "completed") return "completed";
+  return "cancelled";
+}
 
 const BOOKING_STATUS_OPTIONS = [
   { value: "planned", label: "Previsto" },
@@ -377,6 +412,18 @@ function formatTripDates(startsOn: string, endsOn: string) {
   const start = format.format(new Date(`${startsOn}T00:00:00Z`)).replace(".", "");
   const end = format.format(new Date(`${endsOn}T00:00:00Z`)).replace(".", "");
   return `${start}–${end}`;
+}
+
+function tripToFormDraft(trip: Trip) {
+  return {
+    title: trip.title,
+    destination: trip.destination,
+    description: trip.description,
+    start: trip.startsOn,
+    end: trip.endsOn,
+    status: trip.statusKey,
+    budget: centsToInputValue(trip.budgetCents),
+  };
 }
 
 function bookingToFormDraft(booking: ReservationItem) {
@@ -748,6 +795,7 @@ function Dashboard({
   openModal,
   previewAttachment,
   downloadAttachment,
+  onEditTrip,
   onRequestDeleteTrip,
 }: {
   trips: Trip[];
@@ -758,6 +806,7 @@ function Dashboard({
   openModal: OpenModal;
   previewAttachment: (attachment: BookingAttachment) => Promise<void>;
   downloadAttachment: (attachment: BookingAttachment) => Promise<void>;
+  onEditTrip: (trip: Trip) => void;
   onRequestDeleteTrip?: (trip: Trip) => void;
 }) {
   const [renderedAt] = useState(() => Date.now());
@@ -877,7 +926,7 @@ function Dashboard({
                 >
                   <div className="switcher-card-top">
                     <span className="switcher-dest-tag">{trip.destination}</span>
-                    <span className={`switcher-status-pill ${trip.status === "Planejando" ? "planning" : "confirmed"}`}>
+                    <span className={`switcher-status-pill ${tripStatusTone(trip.statusKey)}`}>
                       {trip.status === "Planejando" ? "Planejamento" : trip.status}
                     </span>
                   </div>
@@ -901,17 +950,30 @@ function Dashboard({
           <div className="trip-content">
             <div className="trip-topline">
               <span className="soft-pill">{activeTrip.status === "Planejando" ? "EM PLANEJAMENTO" : activeTrip.status.toUpperCase()}</span>
-              {onRequestDeleteTrip && (
-                <button
-                  type="button"
-                  className="trip-action-menu-btn"
-                  aria-label={`Excluir ${activeTrip.title}`}
-                  title="Excluir viagem"
-                  onClick={() => onRequestDeleteTrip(activeTrip)}
-                >
-                  🗑️
-                </button>
-              )}
+              <div className="trip-card-actions">
+                {activeTrip.canEdit && (
+                  <button
+                    type="button"
+                    className="trip-action-menu-btn edit"
+                    aria-label={`Editar ${activeTrip.title}`}
+                    title="Editar viagem"
+                    onClick={() => onEditTrip(activeTrip)}
+                  >
+                    ✎
+                  </button>
+                )}
+                {onRequestDeleteTrip && activeTrip.isOwner && (
+                  <button
+                    type="button"
+                    className="trip-action-menu-btn danger"
+                    aria-label={`Excluir ${activeTrip.title}`}
+                    title="Excluir viagem"
+                    onClick={() => onRequestDeleteTrip(activeTrip)}
+                  >
+                    🗑️
+                  </button>
+                )}
+              </div>
             </div>
             <p className="trip-location">{activeTrip.destination.toUpperCase()}</p>
             <h2>{activeTrip.title}</h2>
@@ -1376,16 +1438,24 @@ function TripsView({
   viewTrip: (tripId: string) => void;
   onRequestDeleteTrip: (trip: Trip) => void;
 }) {
+  const [filter, setFilter] = useState<"upcoming" | "finished" | "shared">("upcoming");
+  const upcoming = trips.filter((trip) => trip.statusKey !== "completed" && trip.statusKey !== "cancelled");
+  const finished = trips.filter((trip) => trip.statusKey === "completed" || trip.statusKey === "cancelled");
+  const shared = trips.filter((trip) => !trip.isOwner);
+  const visibleTrips = filter === "finished" ? finished : filter === "shared" ? shared : upcoming;
+
   return (
     <section className="content-view">
       <div className="filter-row">
         <div className="segmented">
-          <button className="selected" aria-current="page" disabled>Próximas <span>{trips.length}</span></button><button title="Em desenvolvimento" disabled>Concluídas</button><button title="Em desenvolvimento" disabled>Compartilhadas</button>
+          <button type="button" className={filter === "upcoming" ? "selected" : ""} aria-pressed={filter === "upcoming"} onClick={() => setFilter("upcoming")}>Próximas <span>{upcoming.length}</span></button>
+          <button type="button" className={filter === "finished" ? "selected" : ""} aria-pressed={filter === "finished"} onClick={() => setFilter("finished")}>Encerradas <span>{finished.length}</span></button>
+          <button type="button" className={filter === "shared" ? "selected" : ""} aria-pressed={filter === "shared"} onClick={() => setFilter("shared")}>Compartilhadas <span>{shared.length}</span></button>
         </div>
-        <button className="secondary-button" title="Em desenvolvimento" disabled>⇅ Ordenar</button>
+        <span className="trip-filter-summary">{visibleTrips.length} {visibleTrips.length === 1 ? "viagem" : "viagens"}</span>
       </div>
       <div className="trip-list-grid">
-        {trips.map((trip, index) => (
+        {visibleTrips.map((trip, index) => (
           <article
             className={`trip-list-card ${trip.accent}`}
             key={trip.id}
@@ -1401,23 +1471,41 @@ function TripsView({
           >
             <div className="trip-list-visual">
               <div className="abstract-sun" /><div className="abstract-land one" /><div className="abstract-land two" />
-              <span className="trip-number">0{index + 1}</span>
+              <span className="trip-number">{String(index + 1).padStart(2, "0")}</span>
             </div>
             <div className="trip-list-content">
               <div className="trip-list-top">
-                <span className={`status-pill ${trip.status === "Planejando" ? "planning" : ""}`}>{trip.status}</span>
-                <button
-                  type="button"
-                  className="trip-action-menu-btn"
-                  aria-label={`Excluir ${trip.title}`}
-                  title="Excluir viagem"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onRequestDeleteTrip(trip);
-                  }}
-                >
-                  🗑️
-                </button>
+                <span className={`status-pill trip-status-${tripStatusTone(trip.statusKey)}`}>{trip.status}</span>
+                <div className="trip-card-actions">
+                  {trip.canEdit && (
+                    <button
+                      type="button"
+                      className="trip-action-menu-btn edit"
+                      aria-label={`Editar ${trip.title}`}
+                      title="Editar viagem"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openModal("trip", trip.id);
+                      }}
+                    >
+                      ✎
+                    </button>
+                  )}
+                  {trip.isOwner && (
+                    <button
+                      type="button"
+                      className="trip-action-menu-btn danger"
+                      aria-label={`Excluir ${trip.title}`}
+                      title="Excluir viagem"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRequestDeleteTrip(trip);
+                      }}
+                    >
+                      🗑️
+                    </button>
+                  )}
+                </div>
               </div>
               <p>{trip.destination}</p>
               <h2><span className="trip-title-text">{trip.title}</span></h2>
@@ -1429,6 +1517,12 @@ function TripsView({
             </div>
           </article>
         ))}
+        {!visibleTrips.length && (
+          <div className="trip-filter-empty">
+            <strong>Nenhuma viagem nesta visão</strong>
+            <p>{filter === "shared" ? "Viagens aceitas por convite aparecerão aqui." : filter === "finished" ? "Viagens concluídas ou canceladas aparecerão aqui." : "Crie uma viagem ou altere seu status para começar."}</p>
+          </div>
+        )}
         <button className="new-trip-card" onClick={() => openModal("trip")}>
           <span>＋</span><strong>Planejar nova viagem</strong><small>O próximo destino começa aqui</small>
         </button>
@@ -1836,7 +1930,7 @@ function ModalDialog({
   editingBooking,
   draftOwnerId,
   trips,
-  addTrip,
+  saveTrip,
   saveBooking,
   deleteBooking,
   sendInvite,
@@ -1850,7 +1944,7 @@ function ModalDialog({
   editingBooking: ReservationItem | null;
   draftOwnerId: string;
   trips: Trip[];
-  addTrip: (trip: TripDraft) => Promise<void>;
+  saveTrip: (trip: TripDraft, tripId?: string, updatedAt?: string) => Promise<void>;
   saveBooking: (booking: BookingDraft, bookingId?: string) => Promise<void>;
   deleteBooking: (booking: ReservationItem) => Promise<void>;
   sendInvite: (invite: InviteDraft) => Promise<void>;
@@ -1858,9 +1952,14 @@ function ModalDialog({
   downloadAttachment: (attachment: BookingAttachment) => Promise<void>;
   removeAttachment: (attachment: BookingAttachment) => Promise<void>;
 }) {
+  const editingTrip = modal === "trip" && initialTripId
+    ? trips.find((trip) => trip.id === initialTripId) || null
+    : null;
   const draftKey = modal === "booking"
     ? `booking:${editingBooking ? `edit:${editingBooking.id}` : "new"}`
-    : modal || "trip";
+    : modal === "trip"
+      ? editingTrip ? `trip:edit:${editingTrip.id}` : "trip"
+      : modal || "trip";
   const [formDrafts, setFormDrafts] = useState<FormDrafts>(() => {
     const savedDrafts = readFormDrafts(draftOwnerId);
 
@@ -1873,11 +1972,14 @@ function ModalDialog({
     }
 
     const savedDraft = savedDrafts[draftKey] || {};
-    const seededDraft = editingBooking && !Object.keys(savedDraft).length
+    const sourceDraft = editingBooking
       ? bookingToFormDraft(editingBooking)
-      : editingBooking
-        ? { ...bookingToFormDraft(editingBooking), ...savedDraft }
-        : savedDraft;
+      : editingTrip
+        ? tripToFormDraft(editingTrip)
+        : {};
+    const seededDraft = Object.keys(sourceDraft).length
+      ? { ...sourceDraft, ...savedDraft }
+      : savedDraft;
 
     if (!initialTripId || (modal !== "booking" && modal !== "invite")) {
       const restoredDrafts = { ...savedDrafts, [draftKey]: seededDraft };
@@ -2009,8 +2111,10 @@ function ModalDialog({
     const trip = {
       title: String(form.get("title") || "").trim(),
       destination: String(form.get("destination") || "").trim(),
+      description: String(form.get("description") || "").trim(),
       startsOn: String(form.get("start") || ""),
       endsOn: String(form.get("end") || ""),
+      status: String(form.get("status") || "planning") as TripStatus,
       budgetCents: parseMoneyToCents(budgetRaw),
     };
     const validationError = validateTripInput({ ...trip, budgetRaw });
@@ -2020,10 +2124,10 @@ function ModalDialog({
       return;
     }
     try {
-      await addTrip(trip);
+      await saveTrip(trip, editingTrip?.id, editingTrip?.updatedAt);
       finishDialog();
     } catch (cause) {
-      setError(explainAppError(cause, "Não foi possível criar a viagem."));
+      setError(explainAppError(cause, editingTrip ? "Não foi possível atualizar a viagem." : "Não foi possível criar a viagem."));
     } finally {
       setBusy(false);
     }
@@ -2151,8 +2255,8 @@ function ModalDialog({
       >
         <div className="modal-header">
           <div>
-            <p className="eyebrow">{modal === "trip" ? "UM NOVO DESTINO" : modal === "booking" ? "ORGANIZE SUA VIAGEM" : "VIAJAR JUNTO"}</p>
-            <h2 id="modal-title">{modal === "trip" ? "Criar nova viagem" : modal === "booking" ? editingBooking ? "Editar reserva" : "Adicionar reserva" : "Convidar viajante"}</h2>
+            <p className="eyebrow">{modal === "trip" ? editingTrip ? "AJUSTE O PLANEJAMENTO" : "UM NOVO DESTINO" : modal === "booking" ? "ORGANIZE SUA VIAGEM" : "VIAJAR JUNTO"}</p>
+            <h2 id="modal-title">{modal === "trip" ? editingTrip ? "Editar viagem" : "Criar nova viagem" : modal === "booking" ? editingBooking ? "Editar reserva" : "Adicionar reserva" : "Convidar viajante"}</h2>
           </div>
           <button type="button" className="modal-close" onClick={() => closeDialog()} aria-label="Fechar">×</button>
         </div>
@@ -2166,7 +2270,11 @@ function ModalDialog({
             </label>
             <label className="field">
               <span className="field-label">Destino</span>
-              <input className="field-control" name="destination" placeholder="Cidade ou região" minLength={2} value={currentDraft.destination || ""} onChange={(event) => updateDraft("destination", event.target.value)} required />
+              <input className="field-control" name="destination" placeholder="Cidade ou região" minLength={2} maxLength={180} value={currentDraft.destination || ""} onChange={(event) => updateDraft("destination", event.target.value)} required />
+            </label>
+            <label className="field">
+              <span className="field-label">Descrição (opcional)</span>
+              <textarea className="field-control trip-description-field" name="description" placeholder="Objetivo da viagem, observações gerais ou contexto para os viajantes" maxLength={2000} value={currentDraft.description || ""} onChange={(event) => updateDraft("description", event.target.value)} />
             </label>
             <div className="field">
               <span className="field-label">Período da viagem</span>
@@ -2191,8 +2299,19 @@ function ModalDialog({
               <span className="field-label">Orçamento inicial (opcional)</span>
               <div className="input-prefix"><span>R$</span><input name="budget" inputMode="decimal" placeholder="0,00" value={currentDraft.budget || ""} onChange={(event) => updateDraft("budget", event.target.value)} /></div>
             </label>
+            <div className="field">
+              <span className="field-label">Status da viagem</span>
+              <SelectField
+                name="status"
+                required
+                aria-label="Status da viagem"
+                value={currentDraft.status || "planning"}
+                onChange={(next) => updateDraft("status", next)}
+                options={TRIP_STATUS_OPTIONS}
+              />
+            </div>
             {error && <p className="form-error">{error}</p>}
-            <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button><button className="primary-button" disabled={busy}>{busy ? "Criando…" : "Criar viagem"}</button></div>
+            <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => closeDialog(true)}>Cancelar</button><button className="primary-button" disabled={busy}>{busy ? "Salvando…" : editingTrip ? "Salvar alterações" : "Criar viagem"}</button></div>
           </form>
         )}
         {modal === "invite" && (
@@ -2677,7 +2796,7 @@ export default function Home() {
     const bookingsSelectLegacy =
       "id,category,title,provider,starts_at,ends_at,status,payment_kind,cash_amount_cents,miles_amount,mile_thousand_cost_cents,fees_cents,free_cancellation_until,updated_at,booking_attachments(id,storage_path,file_name,content_type,size_bytes,created_at)";
     const tripSelect = (bookingsFields: string) =>
-      `id,owner_id,title,destination,starts_on,ends_on,status,trip_members(user_id,role),bookings(${bookingsFields})`;
+      `id,owner_id,title,destination,description,starts_on,ends_on,status,budget_cents,updated_at,trip_members(user_id,role),bookings(${bookingsFields})`;
 
     let { data, error } = await supabase
       .from("trips")
@@ -2780,25 +2899,26 @@ export default function Home() {
           : (booking.cash_amount_cents || 0) + (booking.fees_cents || 0);
         return sum + bookingTotal;
       }, 0);
-      const statusMap: Record<string, Trip["status"]> = {
-        completed: "Concluída",
-        confirmed: "Confirmada",
-        planning: "Planejando",
-        draft: "Planejando",
-        cancelled: "Concluída",
-      };
+      const statusKey = (TRIP_STATUS_OPTIONS.some((option) => option.value === trip.status)
+        ? trip.status
+        : "planning") as TripStatus;
       return {
         id: trip.id,
         title: trip.title,
         destination: trip.destination,
+        description: trip.description || "",
         dates: formatTripDates(trip.starts_on, trip.ends_on),
-        status: statusMap[trip.status] || "Planejando",
+        status: tripStatusLabel(statusKey),
+        statusKey,
+        budgetCents: trip.budget_cents,
         total: Math.round(totalCents / 100),
         accent: accents[index % accents.length],
         startsOn: trip.starts_on,
         endsOn: trip.ends_on,
+        updatedAt: trip.updated_at,
         travelerCount: Math.max(1, trip.trip_members?.length || 0),
         canEdit: trip.owner_id === currentUserId || trip.trip_members?.some((member) => member.user_id === currentUserId && (member.role === "owner" || member.role === "editor")),
+        isOwner: trip.owner_id === currentUserId,
       };
     }));
 
@@ -2813,7 +2933,7 @@ export default function Home() {
 
     const itineraryRequest = await supabase
       .from("itinerary_stops")
-      .select("id,trip_id,city_name,region,country,starts_on,ends_on,notes,source_booking_id,position,updated_at,itinerary_items(id,stop_id,category,title,planned_on,planned_time,location_name,address,map_url,external_url,details,status,position,updated_at)")
+      .select("id,trip_id,city_name,region,country,starts_on,ends_on,notes,source_booking_id,position,updated_at,itinerary_items(id,stop_id,source_booking_id,category,title,planned_on,planned_time,ends_on,ends_time,location_name,address,map_url,external_url,details,status,position,updated_at)")
       .order("starts_on", { ascending: true })
       .order("position", { ascending: true });
 
@@ -2839,10 +2959,13 @@ export default function Home() {
         items: (stop.itinerary_items || []).map((item) => ({
           id: item.id,
           stopId: item.stop_id,
+          sourceBookingId: item.source_booking_id || null,
           category: item.category as ItineraryItem["category"],
           title: item.title,
           plannedOn: item.planned_on || "",
           plannedTime: item.planned_time || "",
+          endsOn: item.ends_on || "",
+          endsTime: item.ends_time || "",
           locationName: item.location_name || "",
           address: item.address || "",
           mapUrl: item.map_url || "",
@@ -3004,20 +3127,64 @@ export default function Home() {
     return () => data.subscription.unsubscribe();
   }, [loadTrips]);
 
-  async function addTrip(trip: TripDraft) {
+  async function saveTrip(trip: TripDraft, tripId?: string, updatedAt?: string) {
     if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
-    const { error } = await supabase.from("trips").insert({
-      owner_id: session.user.id,
+    const payload = {
       title: trip.title,
       destination: trip.destination,
+      description: trip.description || null,
       starts_on: trip.startsOn,
       ends_on: trip.endsOn,
       budget_cents: trip.budgetCents,
-      status: "planning",
-    });
-    if (error) throw error;
+      status: trip.status,
+    };
+
+    if (tripId) {
+      const existing = trips.find((candidate) => candidate.id === tripId);
+      if (!existing?.canEdit) throw new Error("Você não tem permissão para editar esta viagem.");
+
+      const reservationConflict = reservationItems.find((reservation) => {
+        if (reservation.tripId !== tripId || !reservation.startsOn) return false;
+        const reservationEnd = reservation.endsOn || reservation.startsOn;
+        return reservation.startsOn < trip.startsOn || reservationEnd > trip.endsOn;
+      });
+      if (reservationConflict) {
+        throw new Error(`Ajuste primeiro a reserva “${reservationConflict.title}”, pois suas datas ficariam fora do novo período da viagem.`);
+      }
+
+      const stopConflict = itineraryStops.find((stop) => (
+        stop.tripId === tripId && (stop.startsOn < trip.startsOn || stop.endsOn > trip.endsOn)
+      ));
+      if (stopConflict) {
+        throw new Error(`Ajuste primeiro a etapa “${stopConflict.cityName}”, pois suas datas ficariam fora do novo período da viagem.`);
+      }
+
+      const update = await supabase
+        .from("trips")
+        .update(payload)
+        .eq("id", tripId)
+        .eq("updated_at", updatedAt || "")
+        .select("id")
+        .single();
+      if (update.error) throw update.error;
+    } else {
+      const creation = await supabase.from("trips").insert({
+        ...payload,
+        owner_id: session.user.id,
+      });
+      if (creation.error) throw creation.error;
+    }
+
     await loadTrips(session.user.id);
+    if (tripId) setSelectedTripId(tripId);
     setActive("trips");
+    setNotice(
+      tripId
+        ? trip.status === "completed" || trip.status === "cancelled"
+          ? "Alterações salvas. A viagem agora aparece em Encerradas."
+          : "Alterações da viagem salvas."
+        : "Viagem criada. Vamos começar o planejamento!",
+    );
   }
 
   async function saveItineraryStop(draft: ItineraryStopDraft, stopId?: string, updatedAt?: string) {
@@ -3066,6 +3233,9 @@ export default function Home() {
       title: draft.title,
       planned_on: draft.plannedOn || null,
       planned_time: draft.plannedOn && draft.plannedTime ? draft.plannedTime : null,
+      ends_on: draft.endsOn || null,
+      ends_time: draft.endsOn && draft.endsTime ? draft.endsTime : null,
+      source_booking_id: draft.sourceBookingId || null,
       location_name: draft.locationName || null,
       address: draft.address || null,
       map_url: draft.mapUrl || null,
@@ -3100,21 +3270,124 @@ export default function Home() {
   async function importItineraryStops(drafts: ItineraryStopDraft[]) {
     if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
     if (!drafts.length) return;
-    const creation = await supabase
-      .from("itinerary_stops")
-      .insert(drafts.map((draft, index) => ({
-        trip_id: draft.tripId,
+    const normalizeCity = (value: string) => value.trim().toLocaleLowerCase("pt-BR");
+    const dateDistance = (left: string, right: string) => {
+      const leftMs = Date.parse(`${left}T12:00:00Z`);
+      const rightMs = Date.parse(`${right}T12:00:00Z`);
+      return Math.abs(leftMs - rightMs) / 86400000;
+    };
+    const importedBookingIds = new Set(
+      itineraryStops.flatMap((stop) => stop.items.map((item) => item.sourceBookingId).filter(Boolean)),
+    );
+    const localStops = [...itineraryStops];
+
+    for (const draft of drafts) {
+      if (!draft.sourceBookingId || importedBookingIds.has(draft.sourceBookingId)) continue;
+      const city = normalizeCity(draft.cityName);
+      const existing = localStops.find((stop) => (
+        stop.tripId === draft.tripId
+        && normalizeCity(stop.cityName) === city
+        && stop.startsOn <= draft.endsOn
+        && stop.endsOn >= draft.startsOn
+      )) || localStops.find((stop) => (
+        stop.tripId === draft.tripId
+        && normalizeCity(stop.cityName) === city
+        && (dateDistance(stop.endsOn, draft.startsOn) <= 1 || dateDistance(stop.startsOn, draft.endsOn) <= 1)
+      ));
+
+      let stopId = existing?.id || "";
+      let stopStartsOn = existing?.startsOn || draft.startsOn;
+      let stopEndsOn = existing?.endsOn || draft.endsOn;
+      if (existing) {
+        stopStartsOn = stopStartsOn < draft.startsOn ? stopStartsOn : draft.startsOn;
+        stopEndsOn = stopEndsOn > draft.endsOn ? stopEndsOn : draft.endsOn;
+        if (stopStartsOn !== existing.startsOn || stopEndsOn !== existing.endsOn) {
+          const update = await supabase
+            .from("itinerary_stops")
+            .update({ starts_on: stopStartsOn, ends_on: stopEndsOn })
+            .eq("id", existing.id)
+            .eq("updated_at", existing.updatedAt)
+            .select("id,updated_at")
+            .single();
+          if (update.error) throw update.error;
+        }
+      } else {
+        const creation = await supabase
+          .from("itinerary_stops")
+          .insert({
+            trip_id: draft.tripId,
+            created_by: session.user.id,
+            city_name: draft.cityName,
+            region: draft.region || null,
+            country: draft.country || null,
+            starts_on: draft.startsOn,
+            ends_on: draft.endsOn,
+            notes: draft.notes || null,
+            source_booking_id: null,
+            position: draft.position || localStops.filter((stop) => stop.tripId === draft.tripId).length,
+          })
+          .select("id,trip_id,city_name,region,country,starts_on,ends_on,notes,source_booking_id,position,updated_at")
+          .single();
+        if (creation.error) throw creation.error;
+        stopId = creation.data.id;
+        const createdStop: ItineraryStop = {
+          id: creation.data.id,
+          tripId: creation.data.trip_id,
+          cityName: creation.data.city_name,
+          region: creation.data.region || "",
+          country: creation.data.country || "",
+          startsOn: creation.data.starts_on,
+          endsOn: creation.data.ends_on,
+          notes: creation.data.notes || "",
+          sourceBookingId: null,
+          position: creation.data.position || 0,
+          updatedAt: creation.data.updated_at,
+          canEdit: true,
+          items: [],
+        };
+        localStops.push(createdStop);
+      }
+
+      const stopForItem = localStops.find((stop) => stop.id === stopId);
+      const item = await supabase.from("itinerary_items").insert({
+        stop_id: stopId,
         created_by: session.user.id,
-        city_name: draft.cityName,
-        region: draft.region || null,
-        country: draft.country || null,
-        starts_on: draft.startsOn,
+        source_booking_id: draft.sourceBookingId,
+        category: "lodging",
+        title: draft.lodgingName || `${draft.cityName} · hospedagem`,
+        planned_on: draft.startsOn,
+        planned_time: draft.checkInTime || "15:00",
         ends_on: draft.endsOn,
-        notes: draft.notes || null,
-        source_booking_id: draft.sourceBookingId || null,
-        position: draft.position ?? index,
-      })));
-    if (creation.error) throw creation.error;
+        ends_time: draft.checkOutTime || "11:00",
+        location_name: draft.lodgingType || null,
+        address: draft.lodgingAddress || null,
+        map_url: draft.lodgingMapUrl || null,
+        details: draft.notes || null,
+        status: "booked",
+        position: stopForItem?.items.length || 0,
+      });
+      if (item.error) throw item.error;
+      importedBookingIds.add(draft.sourceBookingId);
+      if (stopForItem) stopForItem.items.push({
+        id: crypto.randomUUID(),
+        stopId,
+        category: "lodging",
+        title: draft.lodgingName || `${draft.cityName} · hospedagem`,
+        plannedOn: draft.startsOn,
+        plannedTime: draft.checkInTime || "15:00",
+        endsOn: draft.endsOn,
+        endsTime: draft.checkOutTime || "11:00",
+        sourceBookingId: draft.sourceBookingId,
+        locationName: draft.lodgingType || "",
+        address: draft.lodgingAddress || "",
+        mapUrl: draft.lodgingMapUrl || "",
+        externalUrl: "",
+        details: draft.notes || "",
+        status: "booked",
+        position: stopForItem.items.length,
+        updatedAt: new Date().toISOString(),
+      });
+    }
 
     await loadTrips(session.user.id);
     setSelectedTripId(drafts[0].tripId);
@@ -3603,6 +3876,7 @@ export default function Home() {
             openModal={openModal}
             previewAttachment={previewAttachment}
             downloadAttachment={downloadAttachment}
+            onEditTrip={(trip) => openModal("trip", trip.id)}
             onRequestDeleteTrip={(trip) => {
               setDeleteTripError("");
               setTripToDelete(trip);
@@ -3627,13 +3901,31 @@ export default function Home() {
             stops={itineraryStops}
             lodgings={reservationItems
               .filter((reservation) => reservation.category === "lodging")
-              .map((reservation) => ({
-                id: reservation.id,
-                tripId: reservation.tripId,
-                title: reservation.title,
-                startsOn: reservation.startsOn,
-                endsOn: reservation.endsOn,
-              }))}
+              .map((reservation) => {
+                const provider = reservation.externalUrlLabel || "Hospedagem";
+                const providerLower = provider.toLocaleLowerCase("pt-BR");
+                const lodgingType = providerLower.includes("airbnb")
+                  ? "Airbnb"
+                  : providerLower.includes("booking")
+                    ? "Apartamento / Booking.com"
+                    : "Hotel";
+                const mapQuery = encodeURIComponent(`${reservation.title}, ${reservation.tripTitle}`);
+                return {
+                  id: reservation.id,
+                  tripId: reservation.tripId,
+                  title: reservation.title,
+                  startsOn: reservation.startsOn,
+                  endsOn: reservation.endsOn,
+                  provider,
+                  lodgingName: reservation.title,
+                  lodgingType,
+                  lodgingAddress: "",
+                  lodgingMapUrl: `https://www.google.com/maps/dir/?api=1&destination=${mapQuery}`,
+                  checkInTime: "15:00",
+                  checkOutTime: "11:00",
+                  attachmentName: reservation.attachments[0]?.fileName || "",
+                };
+              })}
             selectedTripId={selectedTripId}
             setSelectedTripId={setSelectedTripId}
             openDialog={setItineraryDialog}
@@ -3668,7 +3960,7 @@ export default function Home() {
           editingBooking={reservationItems.find((reservation) => reservation.id === modalBookingId) || null}
           draftOwnerId={session.user.id}
           trips={trips}
-          addTrip={addTrip}
+          saveTrip={saveTrip}
           saveBooking={saveBooking}
           deleteBooking={deleteBooking}
           sendInvite={sendInvite}
@@ -3683,7 +3975,7 @@ export default function Home() {
             itineraryDialog.kind === "stop"
               ? itineraryDialog.stop?.id || itineraryDialog.trip.id
               : itineraryDialog.kind === "item"
-                ? itineraryDialog.item?.id || itineraryDialog.stop.id
+                ? itineraryDialog.item?.id || `${itineraryDialog.stop.id}:${itineraryDialog.defaultPlannedOn || ""}`
                 : itineraryDialog.trip.id
           }`}
           dialog={itineraryDialog}

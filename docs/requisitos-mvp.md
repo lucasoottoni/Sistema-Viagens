@@ -19,6 +19,10 @@ centralizando planejamento, reservas, custos, milhas, comprovantes e colaboraç�
 
 - Nome, destinos, saída, chegada, descrição e estado.
 - Estados: rascunho, planejando, confirmada, concluída e cancelada.
+- Proprietários e editores podem alterar os dados; a propriedade da viagem não
+  pode ser transferida por uma edição comum.
+- Ao reduzir o período, reservas e cidades que ficariam fora das novas datas
+  precisam ser ajustadas primeiro.
 - Orçamento previsto e custo realizado em reais.
 - Visões de viagens futuras, concluídas e compartilhadas.
 
@@ -50,11 +54,14 @@ centralizando planejamento, reservas, custos, milhas, comprovantes e colaboraç�
 - Cada viagem possui uma sequência cronológica de cidades ou etapas.
 - A chegada e a saída de cada cidade precisam estar dentro das datas da viagem.
 - Cada cidade pode registrar estado/região, país e observações.
-- Hospedagens ainda não vinculadas aparecem como sugestões de cidades.
-- Antes de importar uma hospedagem, o usuário revisa o nome da cidade; as datas
-  de check-in e check-out são aproveitadas sem alterar a reserva original.
-- Cada cidade aceita itens nas categorias restaurante, loja, lugar, experiência,
-  noite, deslocamento e outros.
+- Hospedagens ainda não vinculadas aparecem como sugestões de importação.
+- A cidade é uma etapa do roteiro; a hospedagem é um item independente dentro
+  dela. Assim, duas hospedagens na mesma cidade não se sobrescrevem.
+- Antes de importar uma hospedagem, o usuário revisa a cidade; as datas de
+  check-in e check-out, tipo, endereço e link de rota são aproveitados sem
+  alterar a reserva original.
+- Cada cidade aceita itens nas categorias hospedagem, restaurante, loja, lugar,
+  experiência, noite, deslocamento e outros.
 - Itens podem ter data, horário, status, nome do local, endereço, link de mapa,
   link externo e detalhes.
 - Ideias sem data aparecem depois dos compromissos programados.

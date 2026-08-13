@@ -1,8 +1,10 @@
 type TripValidationInput = {
   title: string;
   destination: string;
+  description?: string;
   startsOn: string;
   endsOn: string;
+  status?: string;
   budgetRaw: string;
   budgetCents: number | null;
 };
@@ -69,9 +71,14 @@ export function validateTripInput(input: TripValidationInput) {
   if (input.title.trim().length < 2) return "Informe um nome de viagem com pelo menos 2 caracteres.";
   if (input.title.trim().length > 120) return "O nome da viagem deve ter no máximo 120 caracteres.";
   if (input.destination.trim().length < 2) return "Informe o destino da viagem.";
+  if (input.destination.trim().length > 180) return "O destino deve ter no máximo 180 caracteres.";
+  if ((input.description || "").trim().length > 2000) return "A descrição deve ter no máximo 2.000 caracteres.";
   if (!input.startsOn) return "Informe a data de saída.";
   if (!input.endsOn) return "Informe a data de chegada.";
   if (input.endsOn < input.startsOn) return "A data de chegada deve ser igual ou posterior à data de saída.";
+  if (input.status && !["draft", "planning", "confirmed", "completed", "cancelled"].includes(input.status)) {
+    return "Selecione um status válido para a viagem.";
+  }
   if (input.budgetRaw && input.budgetCents === null) return "Informe um orçamento válido.";
   if (input.budgetCents !== null && input.budgetCents < 0) return "O orçamento não pode ser negativo.";
   return null;
@@ -151,6 +158,9 @@ export function explainAppError(cause: unknown, fallback = "Não foi possível c
   }
   if (diagnostic.includes("trips_valid_period")) {
     return "A data de chegada deve ser igual ou posterior à data de saída.";
+  }
+  if (diagnostic.includes("etapas do roteiro devem permanecer dentro")) {
+    return "Ajuste primeiro as cidades do roteiro que ficariam fora do novo período da viagem.";
   }
   if (diagnostic.includes("bookings_valid_period")) {
     return "A data final da reserva deve ser igual ou posterior à data inicial.";

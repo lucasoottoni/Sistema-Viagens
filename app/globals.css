@@ -3750,6 +3750,57 @@ input:-webkit-autofill:active {
   font-size: 10px;
   margin: 7px 0 0;
 }
+.itinerary-lodging-summary {
+  align-items: center;
+  background: #f5f8f3;
+  border: 1px solid #dfe9df;
+  border-radius: 12px;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  margin-top: 14px;
+  max-width: 620px;
+  padding: 10px 12px;
+}
+.itinerary-lodging-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.itinerary-lodging-label {
+  color: #688278;
+  flex: 0 0 100%;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+}
+.itinerary-lodging-summary strong {
+  color: #214c40;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.itinerary-lodging-summary small {
+  color: #72827a;
+  font-size: 10px;
+}
+.itinerary-lodging-summary .itinerary-lodging-address {
+  flex: 0 0 100%;
+  line-height: 1.35;
+}
+.itinerary-lodging-summary a,
+.itinerary-import-lodging-details a {
+  color: var(--forest);
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.itinerary-lodging-summary a:hover,
+.itinerary-import-lodging-details a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .itinerary-stop-actions {
   display: flex;
   flex: 0 0 auto;
@@ -3867,6 +3918,13 @@ input:-webkit-autofill:active {
 .itinerary-day-anchor strong {
   color: #2d6655;
   font-weight: 700;
+}
+.itinerary-day-anchor time {
+  color: #8b6b35;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  margin-left: 2px;
 }
 .itinerary-day-empty {
   align-items: center;
@@ -4062,6 +4120,14 @@ button.itinerary-item-hit:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.itinerary-item-period {
+  color: #8b6b35;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 0;
+}
 .itinerary-item-details {
   color: #68736f;
   display: -webkit-box;
@@ -4253,6 +4319,31 @@ button.itinerary-item-hit:focus-visible {
   opacity: 0.62;
   padding: 12px;
 }
+.itinerary-import-lodging-details {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  grid-column: 2 / -1;
+  margin-top: -3px;
+  min-width: 0;
+}
+.itinerary-import-lodging-details strong {
+  color: #244b40;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+.itinerary-import-lodging-details span,
+.itinerary-import-lodging-details small {
+  color: #7b8580;
+  font-size: 9px;
+  line-height: 1.35;
+}
+.itinerary-import-lodging-details small { overflow-wrap: anywhere; }
+.itinerary-import-lodging-details a { font-size: 9px; }
 .itinerary-import-row.selected {
   background: var(--surface);
   border-color: #bfd4ca;
@@ -4299,6 +4390,17 @@ button.itinerary-item-hit:focus-visible {
   white-space: nowrap;
 }
 .itinerary-import-dates b { color: var(--coral); }
+.itinerary-import-dates small {
+  color: #8b6b35;
+  font-size: 8px;
+  font-weight: 700;
+  margin-left: 6px;
+}
+.itinerary-lodging-form-section {
+  border-top: 1px solid #ebe4da;
+  margin-top: 22px;
+  padding-top: 20px;
+}
 .itinerary-empty-trips { min-height: 360px; }
 
 @media (max-width: 1180px) {

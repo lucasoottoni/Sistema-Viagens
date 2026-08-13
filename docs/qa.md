@@ -23,6 +23,12 @@ Executada com `npm run lint` e `npm test`:
 - links externos do roteiro;
 - ordenação cronológica das cidades e dos itens, com ideias sem data ao final;
 - presença das políticas RLS do roteiro e do vínculo seguro com hospedagens.
+- edição de nome, destino, descrição, período, orçamento e estado da viagem;
+- proteção da propriedade e de `updated_at` durante atualizações de viagem;
+- bloqueio de redução de período que deixaria cidades do roteiro fora da viagem;
+- todas as categorias previstas no banco disponíveis no formulário de reserva;
+- distinção visual e textual entre viagem concluída e cancelada;
+- seletor de horário sem violação das regras de efeitos do React.
 
 ## Verificação manual no navegador
 
@@ -53,16 +59,18 @@ Executada com `npm run lint` e `npm test`:
 - edição e exclusão do item;
 - exclusão da cidade, com confirmação de que as tabelas voltaram a zero
   registros de QA;
-- leitura das nove hospedagens reais como sugestões, com períodos preservados e
+- leitura das dez hospedagens reais como sugestões, com períodos preservados e
   normalização de `Hotel Austin` para `Austin`;
+- importação das hospedagens como itens `Hospedagem`, com check-in às 15:00,
+  check-out às 11:00, vínculo à reserva original e link de rota;
 - RLS habilitado e quatro políticas ativas em cada tabela do roteiro.
 
 ## Ainda não homologado como pronto
 
-- edição e exclusão de viagens;
+- edição de viagens com persistência real em uma sessão autenticada no navegador;
 - exclusão de reservas;
 - fluxo positivo completo de convite com uma segunda conta;
-- visões separadas de viagens concluídas e compartilhadas;
+- filtros de viagens encerradas e compartilhadas em sessão autenticada;
 - busca e notificações;
 - comparativo entre orçamento inicial e custos já mapeados;
 - campos complementares de reserva: fornecedor, código de confirmação,

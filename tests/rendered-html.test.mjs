@@ -69,6 +69,9 @@ test("keeps auth, storage and database security wired", async () => {
     bookingIntegrityMigration,
     attachmentStorageMigration,
     itineraryMigration,
+    tripEditIntegrityMigration,
+    lodgingCategoryMigration,
+    lodgingItemsMigration,
     itinerary,
   ] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -78,6 +81,9 @@ test("keeps auth, storage and database security wired", async () => {
     readFile(new URL("../supabase/migrations/202607260003_booking_update_integrity.sql", import.meta.url), "utf8"),
     readFile(new URL("../supabase/migrations/202607260004_attachment_storage_hardening.sql", import.meta.url), "utf8"),
     readFile(new URL("../supabase/migrations/202607280001_itinerary.sql", import.meta.url), "utf8"),
+    readFile(new URL("../supabase/migrations/202608110001_trip_edit_integrity.sql", import.meta.url), "utf8"),
+    readFile(new URL("../supabase/migrations/202608120002_lodging_category.sql", import.meta.url), "utf8"),
+    readFile(new URL("../supabase/migrations/202608120003_lodging_items.sql", import.meta.url), "utf8"),
     readFile(new URL("../app/itinerary.tsx", import.meta.url), "utf8"),
   ]);
 
@@ -97,6 +103,11 @@ test("keeps auth, storage and database security wired", async () => {
   assert.match(page, /Editar \$\{reservation\.title\}/);
   assert.match(page, /Excluir reserva/);
   assert.match(page, /async function deleteBooking/);
+  assert.match(page, /async function saveTrip/);
+  assert.match(page, /openModal\("trip", trip\.id\)/);
+  assert.match(page, /Salvar alterações/);
+  assert.match(page, /Internet \/ chip/);
+  assert.match(page, /tripStatusLabel/);
   assert.match(page, /\.from\("bookings"\)\.delete\(\)\.eq\("id", booking\.id\)/);
   assert.match(page, /\.update\(payload\)\s*\.eq\("id", bookingId\)\s*\.eq\("updated_at"/);
   assert.match(page, /calculateMilesTotalCents/);
@@ -137,6 +148,13 @@ test("keeps auth, storage and database security wired", async () => {
   assert.match(itineraryMigration, /members read itinerary items/);
   assert.match(itineraryMigration, /source_booking_id uuid references public\.bookings/);
   assert.match(itineraryMigration, /A etapa deve estar dentro do período da viagem/);
+  assert.match(lodgingCategoryMigration, /add value if not exists 'lodging'/);
+  assert.match(lodgingItemsMigration, /source_booking_id uuid references public\.bookings/);
+  assert.match(page, /category: "lodging"/);
+  assert.match(itinerary, /Hospedagens da mesma cidade/);
+  assert.match(tripEditIntegrityMigration, /create trigger protect_trip_before_update/);
+  assert.match(tripEditIntegrityMigration, /new\.owner_id := old\.owner_id/);
+  assert.match(tripEditIntegrityMigration, /etapas do roteiro devem permanecer dentro do período da viagem/i);
   assert.match(itinerary, /Encontramos cidades nas suas hospedagens/);
   assert.match(itinerary, /Importar hospedagens/);
   assert.match(itinerary, /Ver no mapa/);

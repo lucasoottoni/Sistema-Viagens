@@ -13,7 +13,7 @@ milhas, comprovantes e colaboração entre viajantes.
 ## Funcionalidades do MVP
 
 - cadastro e autenticação de usuários;
-- criação e listagem de viagens;
+- criação, edição, exclusão e filtros de viagens por estado/compartilhamento;
 - reservas e despesas por categoria;
 - pagamentos em reais ou milhas, incluindo custo do milheiro e taxas;
 - comprovantes opcionais em PDF, JPG ou PNG;
@@ -60,7 +60,11 @@ As migrações estão em `supabase/migrations/`:
   Storage de comprovantes.
 - `202607270001_booking_external_url.sql`: links externos nas reservas;
 - `202607280001_itinerary.sql`: cidades, itens de roteiro, validações, RLS e
-  vínculo opcional com hospedagens.
+  vínculo opcional com hospedagens;
+- `202607290001_shopping.sql` e `202607290002_shopping_currency.sql`: listas de
+  compras, imagens privadas, fontes e moedas;
+- `202608110001_trip_edit_integrity.sql`: protege propriedade e datas do roteiro
+  durante a edição de viagens.
 
 Consulte `AI_PROJECT_CONTEXT.local.md` para saber quais migrações já foram
 aplicadas no projeto Supabase conectado.

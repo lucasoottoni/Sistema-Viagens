@@ -40,10 +40,14 @@ yarn-error.log*
 
 # typescript
 next-env.d.ts
+*.tsbuildinfo
 /dist/
 /.wrangler/
 /outputs/
 /work/
+
+# supabase local link/cache metadata
+/supabase/.temp/
 
 # local tooling binaries
 .tools/

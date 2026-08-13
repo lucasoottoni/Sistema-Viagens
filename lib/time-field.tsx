@@ -41,19 +41,9 @@ export function TimeField({
   const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const parsed = parseTimeValue(value);
-  const [hour, setHour] = useState(parsed?.hour || "12");
-  const [minute, setMinute] = useState(
-    parsed ? nearestMinuteOption(parsed.minute) : "00",
-  );
+  const hour = parsed?.hour || "12";
+  const minute = parsed ? nearestMinuteOption(parsed.minute) : "00";
   const [pos, setPos] = useState({ top: 0, left: 0, width: 220 });
-
-  useEffect(() => {
-    const next = parseTimeValue(value);
-    if (next) {
-      setHour(next.hour);
-      setMinute(nearestMinuteOption(next.minute));
-    }
-  }, [value]);
 
   function placePopover() {
     const trigger = rootRef.current;
@@ -116,8 +106,6 @@ export function TimeField({
   }, [open]);
 
   function apply(nextHour: string, nextMinute: string) {
-    setHour(nextHour);
-    setMinute(nextMinute);
     onChange(formatTimeValue(nextHour, nextMinute));
   }
 

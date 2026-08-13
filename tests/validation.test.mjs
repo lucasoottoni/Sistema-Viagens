@@ -12,12 +12,15 @@ import {
   parseMoneyToCents,
 } from "../lib/money.ts";
 import { sortReservations } from "../lib/reservation-sort.ts";
+import { validateItineraryItem } from "../lib/itinerary.ts";
 
 const validTrip = {
   title: "Chile e EUA",
   destination: "Santiago e Miami",
+  description: "Viagem em família",
   startsOn: "2026-11-02",
   endsOn: "2026-11-20",
+  status: "planning",
   budgetRaw: "1.000,00",
   budgetCents: 100000,
 };
@@ -41,6 +44,17 @@ test("rejects invalid and negative trip budgets", () => {
   assert.equal(
     validateTripInput({ ...validTrip, budgetRaw: "-1", budgetCents: -100 }),
     "O orçamento não pode ser negativo.",
+  );
+});
+
+test("validates editable trip details and status", () => {
+  assert.equal(
+    validateTripInput({ ...validTrip, status: "unknown" }),
+    "Selecione um status válido para a viagem.",
+  );
+  assert.equal(
+    validateTripInput({ ...validTrip, description: "x".repeat(2001) }),
+    "A descrição deve ter no máximo 2.000 caracteres.",
   );
 });
 
@@ -122,6 +136,10 @@ test("turns database diagnostics into actionable messages", () => {
     explainAppError({ code: "42501", message: "row-level security violation" }, "Falha"),
     "Você não tem permissão para realizar esta ação.",
   );
+  assert.equal(
+    explainAppError({ code: "P0001", message: "As etapas do roteiro devem permanecer dentro do período da viagem" }, "Falha"),
+    "Ajuste primeiro as cidades do roteiro que ficariam fora do novo período da viagem.",
+  );
 });
 
 test("parses Brazilian and international decimal money inputs", () => {
@@ -179,4 +197,39 @@ test("orders same-day reservations by travel logic priority (Voo -> Carro -> Hos
     sortReservations(sameDayReservations, "date_asc").map((r) => r.id),
     ["flight", "car", "hotel"],
   );
+});
+
+test("treats lodging as an itinerary item with its own check-in and check-out", () => {
+  const stop = { startsOn: "2026-11-02", endsOn: "2026-11-06" };
+  assert.equal(validateItineraryItem({
+    stopId: "stop",
+    category: "lodging",
+    title: "Hotel A",
+    plannedOn: "2026-11-02",
+    plannedTime: "15:00",
+    endsOn: "2026-11-04",
+    endsTime: "11:00",
+    sourceBookingId: "booking-a",
+    locationName: "Hotel",
+    address: "Rua A",
+    mapUrl: "https://www.google.com/maps/dir/?api=1&destination=Rua+A",
+    externalUrl: "",
+    details: "",
+    status: "booked",
+  }, stop), null);
+  assert.equal(validateItineraryItem({
+    stopId: "stop",
+    category: "lodging",
+    title: "Hotel sem saída",
+    plannedOn: "2026-11-02",
+    plannedTime: "15:00",
+    endsOn: "",
+    endsTime: "11:00",
+    locationName: "Hotel",
+    address: "",
+    mapUrl: "",
+    externalUrl: "",
+    details: "",
+    status: "booked",
+  }, stop), "Informe as datas de check-in e check-out da hospedagem.");
 });
