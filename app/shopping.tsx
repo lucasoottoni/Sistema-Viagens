@@ -838,6 +838,8 @@ export function ShoppingDialog({
   saveList,
   saveItem,
   saveSource,
+  deleteItem,
+  deleteSource,
 }: {
   dialog: ShoppingDialogState;
   trips: ShoppingTrip[];
@@ -851,13 +853,44 @@ export function ShoppingDialog({
     source: Omit<ShoppingSource, "id" | "itemId" | "purchaseBy">,
     editingSource?: ShoppingSource,
   ) => Promise<void>;
+  deleteItem?: (item: ShoppingItem) => Promise<void>;
+  deleteSource?: (source: ShoppingSource) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const editingSource = dialog.kind === "source" ? dialog.source : undefined;
   const item = dialog.kind === "item" ? dialog.item : undefined;
   const isEditingItem = dialog.kind === "item" && Boolean(item);
   const isCreatingItem = dialog.kind === "item" && !item;
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        close();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, close]);
+
+  async function performDelete() {
+    setBusy(true);
+    setError("");
+    try {
+      if (dialog.kind === "item" && item && deleteItem) {
+        await deleteItem(item);
+      } else if (dialog.kind === "source" && editingSource && deleteSource) {
+        await deleteSource(editingSource);
+      }
+      close();
+    } catch (cause) {
+      setError(explainAppError(cause, "Não foi possível excluir."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const [sourceType, setSourceType] = useState<ShoppingSourceType>(() => {
     if (dialog.kind === "source") return dialog.source?.sourceType || "online";
@@ -950,8 +983,8 @@ export function ShoppingDialog({
           <div><p className="eyebrow">COMPRAS DA VIAGEM</p><h2 id="shopping-dialog-title">{title}</h2></div>
           <button className="modal-close" type="button" onClick={close} aria-label="Fechar">×</button>
         </div>
-        <div className="modal-body">
-          <form onSubmit={submit}>
+        <form onSubmit={submit} className="app-form shopping-form modal-form-shell">
+          <div className="modal-body">
             {dialog.kind === "list" ? (
               <>
                 <label>Viagem
@@ -1107,13 +1140,33 @@ export function ShoppingDialog({
                 )}
               </>
             )}
+          </div>
+          <div className="shopping-modal-footer">
             {error && <p className="form-error">{error}</p>}
-            <div className="modal-actions">
+            <div className="modal-actions shopping-modal-actions">
+              {((isEditingItem && item && deleteItem) || (dialog.kind === "source" && editingSource && deleteSource)) && (
+                <button
+                  type="button"
+                  className={confirmDelete ? "danger-button" : "danger-link-button"}
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirmDelete) void performDelete();
+                    else setConfirmDelete(true);
+                  }}
+                >
+                  {confirmDelete
+                    ? "Confirmar exclusão"
+                    : dialog.kind === "source"
+                      ? "Excluir opção"
+                      : "Excluir item"}
+                </button>
+              )}
+              <span className="modal-actions-spacer" />
               <button className="secondary-button" type="button" onClick={close} disabled={busy}>Cancelar</button>
               <button className="primary-button" disabled={busy}>{busy ? "Salvando…" : "Salvar"}</button>
             </div>
-          </form>
-        </div>
+          </div>
+        </form>
       </section>
     </div>
   );

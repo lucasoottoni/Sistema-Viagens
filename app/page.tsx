@@ -2,6 +2,15 @@
 
 import { type ChangeEvent, FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import {
+  Compass,
+  LayoutDashboard,
+  Receipt,
+  Route,
+  ShoppingBag,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 async function consumeOAuthSessionFromUrl() {
@@ -36,7 +45,7 @@ import { sortReservations, type ReservationSort } from "@/lib/reservation-sort";
 import { DateField } from "@/lib/date-field";
 import { DateRangeField } from "@/lib/date-range-field";
 import { SelectField } from "@/lib/select-field";
-import { formatBookingPeriod, toDateOnly } from "@/lib/dates";
+import { formatBookingPeriod, toDateOnly, todayDateOnly } from "@/lib/dates";
 import { ItineraryDialog, ItineraryView, type ItineraryDialogState } from "@/app/itinerary";
 import {
   compareItineraryItems,
@@ -286,13 +295,19 @@ const moneyWithCents = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 2,
 });
 
-const navItems: { id: View; label: string; icon: string }[] = [
-  { id: "dashboard", label: "Visão geral", icon: "⌂" },
-  { id: "trips", label: "Minhas viagens", icon: "◇" },
-  { id: "bookings", label: "Reservas e custos", icon: "▤" },
-  { id: "itinerary", label: "Roteiro", icon: "⌖" },
-  { id: "shopping", label: "Lista de compras", icon: "◇" },
-  { id: "invites", label: "Convites", icon: "✦" },
+interface NavItem {
+  id: View;
+  label: string;
+  icon: LucideIcon;
+}
+
+const navItems: NavItem[] = [
+  { id: "dashboard", label: "Visão geral", icon: LayoutDashboard },
+  { id: "trips", label: "Minhas viagens", icon: Compass },
+  { id: "bookings", label: "Reservas e custos", icon: Receipt },
+  { id: "itinerary", label: "Roteiro", icon: Route },
+  { id: "shopping", label: "Lista de compras", icon: ShoppingBag },
+  { id: "invites", label: "Convites", icon: Sparkles },
 ];
 
 const categoryMeta: Record<string, { label: string; color: string }> = {
@@ -704,15 +719,21 @@ function Sidebar({
       </button>
       <nav aria-label="Navegação principal">
         <p className="nav-label">MENU</p>
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            className={`nav-item ${active === item.id ? "active" : ""}`}
-            onClick={() => setActive(item.id)}
-          >
-            <span className="nav-icon">{item.icon}</span><span>{item.label}</span>
-          </button>
-        ))}
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              className={`nav-item ${active === item.id ? "active" : ""}`}
+              onClick={() => setActive(item.id)}
+            >
+              <span className="nav-icon">
+                <Icon size={18} strokeWidth={1.8} />
+              </span>
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
       </nav>
       <div className="sidebar-promo">
         <span className="promo-icon">↗</span>
@@ -863,7 +884,7 @@ function Dashboard({
     .sort((a, b) => b.valueCents - a.valueCents);
   const donutGradient = buildCategoryConicGradient(categories, totalCents);
   const nextDeadline = tripReservations
-    .filter((reservation) => reservation.cancelAt && new Date(reservation.cancelAt) >= new Date())
+    .filter((reservation) => reservation.cancelAt && toDateOnly(reservation.cancelAt) >= todayDateOnly())
     .sort((a, b) => String(a.cancelAt).localeCompare(String(b.cancelAt)))[0];
   const upcomingReservations = sortReservations(tripReservations, "date_asc").slice(0, 4);
   const countdownLabel = daysToGo > 0
@@ -1320,6 +1341,18 @@ function AttachmentPreviewDialog({
   download: (attachment: BookingAttachment) => Promise<void>;
 }) {
   const isImage = attachment.contentType.startsWith("image/");
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [close]);
+
   return (
     <div className="attachment-preview-backdrop" role="presentation">
       <section className="attachment-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="attachment-preview-title">
@@ -1643,7 +1676,7 @@ function BookingsView({
   }, [tripReservations]);
 
   const nextDeadline = tripReservations
-    .filter((reservation) => reservation.cancelAt && new Date(reservation.cancelAt) >= new Date())
+    .filter((reservation) => reservation.cancelAt && toDateOnly(reservation.cancelAt) >= todayDateOnly())
     .sort((a, b) => String(a.cancelAt).localeCompare(String(b.cancelAt)))[0];
 
   return (
@@ -2005,40 +2038,15 @@ function ModalDialog({
   const [removingAttachmentId, setRemovingAttachmentId] = useState("");
   const [confirmDeleteBooking, setConfirmDeleteBooking] = useState(false);
   const currentDraft = formDrafts[draftKey] || {};
-  const paymentType = currentDraft.paymentType || "cash";
-  const bookingType = currentDraft.category || "lodging";
-  useEffect(() => {
-    if (!modal) return;
-    const previousBody = document.body.style.overflow;
-    const previousHtml = document.documentElement.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousBody || "";
-      document.documentElement.style.overflow = previousHtml || "";
-    };
-  }, [modal]);
-
-  if (!modal) return null;
-
-  function updateDraft(field: string, value: string) {
-    if (confirmDeleteBooking) setConfirmDeleteBooking(false);
-    setFormDrafts((current) => {
-      const next = { ...current, [draftKey]: { ...(current[draftKey] || {}), [field]: value } };
-      persistFormDrafts(draftOwnerId, next);
-      return next;
-    });
-  }
-
-  function clearDraft() {
+  const clearDraft = useCallback(() => {
     setFormDrafts((current) => {
       const next = { ...current, [draftKey]: {} };
       persistFormDrafts(draftOwnerId, next);
       return next;
     });
-  }
+  }, [draftKey, draftOwnerId]);
 
-  function closeDialog(discardDraft = false) {
+  const closeDialog = useCallback((discardDraft = false) => {
     if (selectedFile && !discardDraft) {
       setError("Salve ou remova o comprovante selecionado antes de fechar.");
       return;
@@ -2050,6 +2058,39 @@ function ModalDialog({
     setBusy(false);
     setError("");
     close();
+  }, [clearDraft, close, editingBooking, modal, selectedFile]);
+
+  useEffect(() => {
+    if (!modal) return;
+    const previousBody = document.body.style.overflow;
+    const previousHtml = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        closeDialog(true);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousBody || "";
+      document.documentElement.style.overflow = previousHtml || "";
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [busy, closeDialog, modal]);
+
+  if (!modal) return null;
+
+  function updateDraft(field: string, value: string) {
+    if (confirmDeleteBooking) setConfirmDeleteBooking(false);
+    setFormDrafts((current) => {
+      const next = { ...current, [draftKey]: { ...(current[draftKey] || {}), [field]: value } };
+      persistFormDrafts(draftOwnerId, next);
+      return next;
+    });
   }
 
   function finishDialog() {
@@ -2732,6 +2773,17 @@ function ConfirmDeleteTripDialog({
   busy: boolean;
   error?: string;
 }) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, onClose]);
+
   return (
     <div className="modal-backdrop" role="presentation">
       <section
@@ -3635,6 +3687,33 @@ export default function Home() {
     setNotice("Compra marcada como concluída. Se quiser, registre o valor em Reservas e custos.");
   }
 
+  async function deleteShoppingItem(item: ShoppingItem) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const paths = item.images.map((image) => image.storagePath).filter(Boolean);
+    const removal = await supabase.from("shopping_items").delete().eq("id", item.id);
+    if (removal.error) throw removal.error;
+    if (paths.length) {
+      const storageRemoval = await supabase.storage.from("shopping-images").remove(paths);
+      if (storageRemoval.error) {
+        console.warn("Falha ao limpar imagens de compra no storage após excluir item:", storageRemoval.error);
+      }
+    }
+    setShoppingLists((prev) => prev.map((list) => ({
+      ...list,
+      items: list.items.filter((candidate) => candidate.id !== item.id),
+    })));
+    await loadTrips(session.user.id);
+    setNotice(`Item "${item.title}" excluído da lista.`);
+  }
+
+  async function deleteShoppingSource(source: ShoppingSource) {
+    if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
+    const removal = await supabase.from("shopping_item_sources").delete().eq("id", source.id);
+    if (removal.error) throw removal.error;
+    await loadTrips(session.user.id);
+    setNotice("Opção de compra removida.");
+  }
+
   async function saveBooking(booking: BookingDraft, bookingId?: string) {
     if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
     const bookingTrip = trips.find((trip) => trip.id === booking.tripId);
@@ -3982,11 +4061,21 @@ export default function Home() {
         {active === "invites" && <InvitesView openModal={openModal} invitations={invitations} respond={respondToInvitation} />}
       </main>
       <nav className="mobile-nav" aria-label="Navegação móvel">
-        {navItems.map((item) => (
-          <button key={item.id} className={active === item.id ? "active" : ""} onClick={() => navigateFromMenu(item.id)}>
-            <span>{item.icon}</span><small>{item.label.split(" ")[0]}</small>
-          </button>
-        ))}
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              className={active === item.id ? "active" : ""}
+              onClick={() => navigateFromMenu(item.id)}
+            >
+              <span>
+                <Icon size={18} strokeWidth={1.8} />
+              </span>
+              <small>{item.label.split(" ")[0]}</small>
+            </button>
+          );
+        })}
       </nav>
       {modal && (
         <ModalDialog
@@ -4041,6 +4130,8 @@ export default function Home() {
           saveList={saveShoppingList}
           saveItem={saveShoppingItem}
           saveSource={saveShoppingSource}
+          deleteItem={deleteShoppingItem}
+          deleteSource={deleteShoppingSource}
         />
       )}
       {attachmentPreview && (

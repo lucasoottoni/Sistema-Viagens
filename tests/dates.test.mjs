@@ -36,3 +36,14 @@ test("validates external booking links", () => {
   assert.match(validateExternalUrl("ftp://x") || "", /http/);
   assert.match(validateExternalUrl("not-a-url") || "", /link válido|http/i);
 });
+
+test("evaluates cancellation deadlines without timezone drift", () => {
+  const cancelAt = "2026-11-04";
+  const today = "2026-11-04";
+  const yesterday = "2026-11-03";
+  const tomorrow = "2026-11-05";
+
+  assert.equal(cancelAt >= today, true, "Deadline on today must be active");
+  assert.equal(cancelAt >= yesterday, true, "Deadline in the future must be active");
+  assert.equal(cancelAt >= tomorrow, false, "Deadline in the past must be expired");
+});

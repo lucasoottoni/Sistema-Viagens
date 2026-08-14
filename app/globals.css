@@ -506,8 +506,11 @@ input:-webkit-autofill:active {
   width: 67%;
   z-index: 2;
 }
-.trip-topline { align-items: center; display: flex; justify-content: space-between; }
-.trip-topline button, .section-title-row button, .trip-list-top button, .sent-invite-row > button {
+.trip-topline button,
+.section-title-row .text-button,
+.section-title-row button:not(.primary-button):not(.secondary-button):not(.danger-button),
+.trip-list-top button:not(.primary-button):not(.secondary-button),
+.sent-invite-row > button {
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -3012,7 +3015,8 @@ input:-webkit-autofill:active {
   flex: 1 1 auto;
   min-height: 0;
 }
-.modal-form-shell > .booking-modal-footer {
+.modal-form-shell > .booking-modal-footer,
+.modal-form-shell > .shopping-modal-footer {
   background: #fff;
   border-top: 1px solid #ece6dd;
   flex-shrink: 0;
@@ -3023,7 +3027,8 @@ input:-webkit-autofill:active {
   background: linear-gradient(180deg, #fffafa 0%, #fff 100%);
   border-top-color: #fecaca;
 }
-.modal-form-shell > .booking-modal-footer > .modal-actions {
+.modal-form-shell > .booking-modal-footer > .modal-actions,
+.modal-form-shell > .shopping-modal-footer > .modal-actions {
   background: transparent;
   border-top: 0;
   bottom: auto;
@@ -3033,7 +3038,11 @@ input:-webkit-autofill:active {
 }
 .modal-form-shell > .booking-modal-footer .secondary-button,
 .modal-form-shell > .booking-modal-footer .primary-button,
-.modal-form-shell > .booking-modal-footer .danger-button {
+.modal-form-shell > .booking-modal-footer .danger-button,
+.modal-form-shell > .shopping-modal-footer .secondary-button,
+.modal-form-shell > .shopping-modal-footer .primary-button,
+.modal-form-shell > .shopping-modal-footer .danger-button,
+.modal-form-shell > .shopping-modal-footer .danger-link-button {
   min-height: 42px;
 }
 .danger-outline-button {
@@ -4600,9 +4609,12 @@ button.itinerary-item-hit:focus-visible {
   .itinerary-item-time { font-size: 11px; padding-top: 5px; }
   .itinerary-import-row { align-items: center; grid-template-columns: 32px minmax(0, 1fr); }
   .itinerary-import-dates { grid-column: 2; }
-  .itinerary-modal-actions .modal-actions-spacer { display: none; }
+  .itinerary-modal-actions .modal-actions-spacer,
+  .shopping-modal-actions .modal-actions-spacer { display: none; }
   .itinerary-modal-actions .danger-link-button,
-  .itinerary-modal-actions .danger-button { width: 100%; }
+  .itinerary-modal-actions .danger-button,
+  .shopping-modal-actions .danger-link-button,
+  .shopping-modal-actions .danger-button { width: 100%; }
   .booking-modal-actions .modal-actions-spacer { display: none; }
   .booking-modal-actions .danger-button,
   .booking-modal-actions .danger-outline-button { width: 100%; order: 3; }
@@ -4632,7 +4644,7 @@ button.itinerary-item-hit:focus-visible {
     flex: 1;
     min-width: 0;
   }
-  .mobile-nav button span { font-size: 18px; }
+  .mobile-nav button span { align-items: center; display: flex; font-size: 18px; height: 20px; justify-content: center; }
   .mobile-nav button small { font-size: 7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .mobile-nav button.active { color: var(--forest); }
 }
