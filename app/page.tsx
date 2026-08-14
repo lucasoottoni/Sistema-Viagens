@@ -1583,6 +1583,7 @@ function BookingsView({
   downloadAttachment: (attachment: BookingAttachment) => Promise<void>;
 }) {
   const [filter, setFilter] = useState("Todas");
+  const [paymentFilter, setPaymentFilter] = useState<"all" | "pending" | "paid">("all");
   const [sort, setSort] = useState<ReservationSort>("date_asc");
   const filters = ["Todas", "Voos", "Hospedagens", "Transportes", "Outros"];
   const tripReservationCounts = useMemo(() => {
@@ -1603,11 +1604,18 @@ function BookingsView({
       Transportes: ["car_rental", "transport", "fuel", "toll", "parking"],
       Outros: ["insurance", "food", "activity", "connectivity", "baggage", "visa", "other"],
     };
-    const filtered = filter === "Todas"
+    let filtered = filter === "Todas"
       ? tripReservations
       : tripReservations.filter((item) => map[filter]?.includes(item.category));
+
+    if (paymentFilter === "pending") {
+      filtered = filtered.filter((item) => item.statusKey !== "paid" && item.statusKey !== "cancelled");
+    } else if (paymentFilter === "paid") {
+      filtered = filtered.filter((item) => item.statusKey === "paid");
+    }
+
     return sortReservations(filtered, sort);
-  }, [filter, sort, tripReservations]);
+  }, [filter, paymentFilter, sort, tripReservations]);
   const financialStats = useMemo(() => {
     let totalValueCents = 0;
     let paidValueCents = 0;
@@ -1696,7 +1704,6 @@ function BookingsView({
           </div>
           <span className="trip-chip-badge">{reservations.length}</span>
         </button>
-
         {trips.map((trip) => {
           const isSelected = selectedTripId === trip.id;
           const count = tripReservationCounts[trip.id] || 0;
@@ -1711,7 +1718,7 @@ function BookingsView({
             >
               <div className="trip-chip-content">
                 <span className="trip-chip-title">{trip.title}</span>
-                <small className="trip-chip-meta">
+                <small className="trip-chip-meta truncate">
                   {trip.destination} · {trip.dates}
                 </small>
               </div>
@@ -1724,47 +1731,90 @@ function BookingsView({
       <div className="financial-dashboard-panel">
         <div className="financial-kpi-grid">
           {/* 1. Total Mapeado */}
-          <div className="financial-kpi-card">
+          <button
+            type="button"
+            className={`financial-kpi-card interactive ${paymentFilter === "all" ? "" : "is-inactive-dim"}`}
+            onClick={() => setPaymentFilter("all")}
+            title="Exibir todas as reservas"
+            aria-pressed={paymentFilter === "all"}
+          >
             <div className="kpi-header">
               <span className="kpi-label">Total Mapeado</span>
               <span className="kpi-badge neutral">{tripReservations.length} {tripReservations.length === 1 ? "reserva" : "reservas"}</span>
             </div>
             <div className="kpi-value">{money.format(financialStats.totalValueCents / 100)}</div>
             <div className="kpi-footer">
-              <span className="kpi-subtext">Custo total orçado</span>
+              <span className="kpi-subtext">{paymentFilter !== "all" ? "Clique para ver todas" : "Custo total orçado"}</span>
             </div>
-          </div>
+          </button>
 
           {/* 2. Total Já Pago */}
-          <div className="financial-kpi-card paid-card">
+          <button
+            type="button"
+            className={`financial-kpi-card paid-card interactive ${paymentFilter === "paid" ? "is-active" : ""}`}
+            onClick={() => setPaymentFilter((prev) => (prev === "paid" ? "all" : "paid"))}
+            title={paymentFilter === "paid" ? "Remover filtro de quitadas" : "Filtrar reservas quitadas"}
+            aria-pressed={paymentFilter === "paid"}
+          >
             <div className="kpi-header">
               <span className="kpi-label">Já Pago</span>
-              <span className="kpi-badge success">{financialStats.paidPercentage}% quitado</span>
+              <span className={`kpi-badge success ${paymentFilter === "paid" ? "active-badge" : ""}`}>
+                {paymentFilter === "paid" ? "● Filtro Ativo" : `${financialStats.paidPercentage}% quitado`}
+              </span>
             </div>
             <div className="kpi-value">{money.format(financialStats.paidValueCents / 100)}</div>
             <div className="kpi-progress-bar">
               <div className="kpi-progress-fill" style={{ width: `${financialStats.paidPercentage}%` }} />
             </div>
             <div className="kpi-footer">
-              <span className="kpi-subtext">{financialStats.paidCount} de {tripReservations.length} itens quitados</span>
+              <span className="kpi-subtext">
+                {paymentFilter === "paid"
+                  ? "Clique para remover filtro"
+                  : `${financialStats.paidCount} de ${tripReservations.length} itens quitados`}
+              </span>
             </div>
-          </div>
+          </button>
 
           {/* 3. Total Ainda a Pagar */}
-          <div className="financial-kpi-card pending-card">
+          <button
+            type="button"
+            className={`financial-kpi-card pending-card interactive ${paymentFilter === "pending" ? "is-active" : ""}`}
+            onClick={() => {
+              if (financialStats.pendingCount > 0) {
+                setPaymentFilter((prev) => (prev === "pending" ? "all" : "pending"));
+              }
+            }}
+            disabled={financialStats.pendingCount === 0}
+            title={
+              financialStats.pendingCount === 0
+                ? "Nenhuma despesa pendente"
+                : paymentFilter === "pending"
+                  ? "Remover filtro de pendentes"
+                  : "Filtrar reservas pendentes a liquidar"
+            }
+            aria-pressed={paymentFilter === "pending"}
+          >
             <div className="kpi-header">
               <span className="kpi-label">Ainda a Pagar</span>
               {financialStats.pendingCount > 0 ? (
-                <span className="kpi-badge warning">{financialStats.pendingCount} {financialStats.pendingCount === 1 ? "pendente" : "pendentes"}</span>
+                <span className={`kpi-badge warning ${paymentFilter === "pending" ? "active-badge" : ""}`}>
+                  {paymentFilter === "pending" ? "● Filtro Ativo" : `${financialStats.pendingCount} ${financialStats.pendingCount === 1 ? "pendente" : "pendentes"}`}
+                </span>
               ) : (
                 <span className="kpi-badge success">100% pago</span>
               )}
             </div>
             <div className="kpi-value">{money.format(financialStats.pendingValueCents / 100)}</div>
             <div className="kpi-footer">
-              <span className="kpi-subtext">Valor restante a liquidar</span>
+              <span className="kpi-subtext">
+                {financialStats.pendingCount === 0
+                  ? "Tudo quitado nesta viagem"
+                  : paymentFilter === "pending"
+                    ? "Clique para remover filtro"
+                    : "Clique para ver pendências ↓"}
+              </span>
             </div>
-          </div>
+          </button>
 
           {/* 4. Milhas Utilizadas ou Próximo Prazo */}
           {financialStats.totalMiles > 0 ? (
@@ -1880,6 +1930,30 @@ function BookingsView({
           <button type="button" className="secondary-button" title="Em desenvolvimento" disabled>⌕ Buscar reserva</button>
         </div>
       </div>
+
+      {paymentFilter !== "all" && (
+        <div className={`active-payment-filter-banner ${paymentFilter}`}>
+          <div className="active-filter-copy">
+            <span className="active-filter-icon">{paymentFilter === "pending" ? "⚡" : "✓"}</span>
+            <span>
+              <strong>
+                {paymentFilter === "pending" ? "Exibindo itens ainda a pagar" : "Exibindo itens quitados"}
+              </strong>
+              {" — "}
+              {shown.length} {shown.length === 1 ? "reserva encontrada" : "reservas encontradas"} ({money.format((paymentFilter === "pending" ? financialStats.pendingValueCents : financialStats.paidValueCents) / 100)})
+            </span>
+          </div>
+          <button
+            type="button"
+            className="active-filter-clear-btn"
+            onClick={() => setPaymentFilter("all")}
+            title="Mostrar todas as reservas"
+          >
+            Mostrar todas as reservas ✕
+          </button>
+        </div>
+      )}
+
       <div className="booking-list">
         {shown.map((reservation) => (
           <ReservationRow
@@ -1891,9 +1965,26 @@ function BookingsView({
           />
         ))}
         {!shown.length && (
-          <div className="booking-empty">
-            <strong>Nenhuma reserva encontrada</strong>
-            <p>Adicione voos, hotéis ou despesas para mapear os custos da viagem.</p>
+          <div className="booking-empty-filtered">
+            <p>
+              {paymentFilter === "pending"
+                ? "Nenhuma reserva pendente nesta categoria."
+                : paymentFilter === "paid"
+                  ? "Nenhuma reserva paga nesta categoria."
+                  : "Nenhuma reserva cadastrada nesta viagem."}
+            </p>
+            {(paymentFilter !== "all" || filter !== "Todas") && (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => {
+                  setFilter("Todas");
+                  setPaymentFilter("all");
+                }}
+              >
+                Limpar todos os filtros
+              </button>
+            )}
           </div>
         )}
         <button type="button" className="add-booking-cta" onClick={() => openModal("booking", selectedTripId || undefined)}>
