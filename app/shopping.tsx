@@ -26,6 +26,7 @@ import {
   type ShoppingStatus,
 } from "@/lib/shopping";
 import { explainAppError } from "@/lib/validation";
+import { useDialogFocus } from "@/lib/use-dialog-focus";
 
 type ShoppingTrip = {
   id: string;
@@ -232,6 +233,7 @@ function ShoppingImageLightbox({
 }) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const viewable = useMemo(
     () => images.filter((image) => Boolean(image.signedUrl)),
     [images],
@@ -241,13 +243,13 @@ function ShoppingImageLightbox({
   );
   const current = viewable[index] || viewable[0];
   const hasMultiple = viewable.length > 1;
+  useDialogFocus(dialogRef, current?.id || false);
 
   useEffect(() => {
     const previousBody = document.body.style.overflow;
     const previousHtml = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
     document.documentElement.style.overflow = "hidden";
-    closeRef.current?.focus();
     return () => {
       document.body.style.overflow = previousBody;
       document.documentElement.style.overflow = previousHtml;
@@ -285,6 +287,8 @@ function ShoppingImageLightbox({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="shopping-lightbox"
         role="dialog"
         aria-modal="true"
@@ -802,6 +806,13 @@ function formSource(
     const value = String(form.get(name) || "");
     return value === "" ? null : Number(value);
   };
+  const optionalMoney = (name: string, label: string) => {
+    const raw = String(form.get(name) || "").trim();
+    if (!raw) return null;
+    const cents = parseMoneyToCents(raw);
+    if (cents === null || cents < 0) throw new Error(`${label}: informe um valor válido e não negativo.`);
+    return cents;
+  };
   const accepts = String(form.get("acceptsPackagesConfirmed") || "");
   return {
     sourceType,
@@ -812,7 +823,7 @@ function formSource(
     address: sourceType === "physical" ? String(form.get("address") || "").trim() : "",
     mapUrl: sourceType === "physical" ? String(form.get("mapUrl") || "").trim() : "",
     openingHours: sourceType === "physical" ? String(form.get("openingHours") || "").trim() : "",
-    observedPriceCents: parseMoneyToCents(String(form.get("observedPrice") || "")),
+    observedPriceCents: optionalMoney("observedPrice", "Preço observado"),
     currency: normalizeShoppingCurrency(currency),
     availability: sourceType === "physical" ? String(form.get("availability") || "").trim() : "",
     visitOn: sourceType === "physical" ? String(form.get("visitOn") || "") : "",
@@ -859,10 +870,17 @@ export function ShoppingDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
   const editingSource = dialog.kind === "source" ? dialog.source : undefined;
   const item = dialog.kind === "item" ? dialog.item : undefined;
   const isEditingItem = dialog.kind === "item" && Boolean(item);
   const isCreatingItem = dialog.kind === "item" && !item;
+  const dialogFocusKey = dialog.kind === "list"
+    ? `list:${dialog.trip.id}`
+    : dialog.kind === "item"
+      ? `item:${dialog.item?.id || "new"}`
+      : `source:${dialog.source?.id || "new"}`;
+  useDialogFocus(dialogRef, dialogFocusKey);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -928,6 +946,16 @@ export function ShoppingDialog({
         await saveSource(dialog.item, source, editingSource);
       } else {
         const status = String(form.get("status") || "idea") as ShoppingStatus;
+        const targetPriceRaw = String(form.get("targetPrice") || "").trim();
+        const actualPriceRaw = String(form.get("actualPrice") || "").trim();
+        const targetPriceCents = parseMoneyToCents(targetPriceRaw);
+        const actualPriceCents = parseMoneyToCents(actualPriceRaw);
+        if (targetPriceRaw && (targetPriceCents === null || targetPriceCents < 0)) {
+          throw new Error("Preço-alvo: informe um valor válido e não negativo.");
+        }
+        if (actualPriceRaw && (actualPriceCents === null || actualPriceCents < 0)) {
+          throw new Error("Preço pago: informe um valor válido e não negativo.");
+        }
         const draft: ShoppingItemDraft = {
           listId: String(form.get("listId") || dialog.list.id),
           title: String(form.get("title") || "").trim(),
@@ -942,8 +970,8 @@ export function ShoppingDialog({
           color: String(form.get("color") || "").trim(),
           sku: String(form.get("sku") || "").trim(),
           recipient: String(form.get("recipient") || "").trim(),
-          targetPriceCents: parseMoneyToCents(String(form.get("targetPrice") || "")),
-          actualPriceCents: parseMoneyToCents(String(form.get("actualPrice") || "")),
+          targetPriceCents,
+          actualPriceCents,
           currency,
           practicalNotes: String(form.get("practicalNotes") || "").trim(),
           source: isCreatingItem ? formSource(form, sourceType, currency) : undefined,
@@ -978,7 +1006,7 @@ export function ShoppingDialog({
 
   return (
     <div className="modal-backdrop" role="presentation">
-      <section className="modal-card shopping-modal" role="dialog" aria-modal="true" aria-labelledby="shopping-dialog-title">
+      <section ref={dialogRef} tabIndex={-1} className="modal-card shopping-modal" role="dialog" aria-modal="true" aria-labelledby="shopping-dialog-title">
         <div className="modal-header">
           <div><p className="eyebrow">COMPRAS DA VIAGEM</p><h2 id="shopping-dialog-title">{title}</h2></div>
           <button className="modal-close" type="button" onClick={close} aria-label="Fechar">×</button>
@@ -996,7 +1024,7 @@ export function ShoppingDialog({
                     ))}
                   </select>
                 </label>
-                <label>Nome da lista<input name="title" required minLength={2} maxLength={120} placeholder="Eletrônicos, presentes, enxoval…" /></label>
+                <label>Nome da lista<input data-dialog-initial-focus name="title" required minLength={2} maxLength={120} placeholder="Eletrônicos, presentes, enxoval…" /></label>
                 <label>Observações<textarea name="notes" rows={4} maxLength={2000} /></label>
               </>
             ) : (
@@ -1024,7 +1052,7 @@ export function ShoppingDialog({
                       </select>
                     </label>
                     <div className="form-grid">
-                      <label>Item<input name="title" required defaultValue={item?.title} placeholder="Nome do produto" /></label>
+                      <label>Item<input data-dialog-initial-focus name="title" required defaultValue={item?.title} placeholder="Nome do produto" /></label>
                       <label>Categoria<select name="category" defaultValue={item?.category || "other"}>{shoppingCategories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                     </div>
                     <label>Descrição<textarea name="description" defaultValue={item?.description} rows={3} /></label>

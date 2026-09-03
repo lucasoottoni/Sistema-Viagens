@@ -164,6 +164,23 @@ export function validateShoppingSourcePayload(
     if (value && !/^https?:\/\//i.test(value)) return `${label}: use um endereço iniciado por http:// ou https://.`;
   }
   if (
+    source.observedPriceCents !== null
+    && (!Number.isSafeInteger(source.observedPriceCents) || source.observedPriceCents < 0)
+  ) {
+    return "Informe um preço observado válido e não negativo.";
+  }
+  if (
+    source.estimatedDeliveryDays !== null
+    && (!Number.isInteger(source.estimatedDeliveryDays)
+      || source.estimatedDeliveryDays < 0
+      || source.estimatedDeliveryDays > 365)
+  ) {
+    return "O prazo estimado deve ser um número inteiro entre 0 e 365 dias.";
+  }
+  if (!Number.isInteger(source.bufferDays) || source.bufferDays < 0 || source.bufferDays > 60) {
+    return "A margem de segurança deve ser um número inteiro entre 0 e 60 dias.";
+  }
+  if (
     source.sourceType === "online"
     && source.acceptanceFrom
     && source.deliverBy
@@ -178,9 +195,21 @@ export function validateShoppingDraft(draft: ShoppingItemDraft, options?: { requ
   if (!draft.listId) return "Escolha uma lista.";
   if (draft.title.trim().length < 2) return "Informe um item com pelo menos 2 caracteres.";
   if (draft.title.trim().length > 180) return "O nome do item deve ter no máximo 180 caracteres.";
-  if (draft.quantity <= 0) return "A quantidade deve ser maior que zero.";
+  if (!Number.isFinite(draft.quantity) || draft.quantity <= 0 || draft.quantity > 99_999_999.99) {
+    return "Informe uma quantidade válida e maior que zero.";
+  }
   if (draft.description.length > 4000) return "A descrição deve ter no máximo 4.000 caracteres.";
   if (draft.imageFiles.length > 5) return "Anexe no máximo 5 imagens por item.";
+  for (const image of draft.imageFiles) {
+    if (image.size <= 0) return `A imagem ${image.name || "selecionada"} está vazia.`;
+    if (image.size > 20 * 1024 * 1024) return `A imagem ${image.name || "selecionada"} deve ter no máximo 20 MB.`;
+    if (!image.type.startsWith("image/")) return `${image.name || "O arquivo selecionado"} não é uma imagem válida.`;
+  }
+  for (const price of [draft.targetPriceCents, draft.actualPriceCents]) {
+    if (price !== null && (!Number.isSafeInteger(price) || price < 0)) {
+      return "Informe preços válidos e não negativos para o item.";
+    }
+  }
   if (!isShoppingCurrency(draft.currency)) {
     return "Moeda do item inválida. Use Real (R$) ou Dólar (US$).";
   }
@@ -207,39 +236,44 @@ export function coerceShoppingCurrency(value: string | null | undefined): Shoppi
 
 export async function compressShoppingImage(file: File, legibilityMode = false) {
   if (!file.type.startsWith("image/")) throw new Error(`${file.name} não é uma imagem válida.`);
+  if (file.size <= 0) throw new Error(`${file.name} está vazia.`);
+  if (file.size > 20 * 1024 * 1024) throw new Error(`${file.name} deve ter no máximo 20 MB.`);
 
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const maxDimension = legibilityMode ? 2000 : 1600;
-  const initialScale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-  let width = Math.max(1, Math.round(bitmap.width * initialScale));
-  let height = Math.max(1, Math.round(bitmap.height * initialScale));
-  let quality = legibilityMode ? 0.86 : 0.8;
-  const targetBytes = legibilityMode ? 700 * 1024 : 450 * 1024;
-  let blob: Blob | null = null;
+  try {
+    const maxDimension = legibilityMode ? 2000 : 1600;
+    const initialScale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+    let width = Math.max(1, Math.round(bitmap.width * initialScale));
+    let height = Math.max(1, Math.round(bitmap.height * initialScale));
+    let quality = legibilityMode ? 0.86 : 0.8;
+    const targetBytes = legibilityMode ? 700 * 1024 : 450 * 1024;
+    let blob: Blob | null = null;
 
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error("Seu navegador não conseguiu processar a imagem.");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, width, height);
-    context.drawImage(bitmap, 0, 0, width, height);
-    blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
-    if (!blob) throw new Error("Não foi possível converter a imagem para WebP.");
-    if (blob.size <= targetBytes || width <= 900) break;
-    quality = Math.max(0.68, quality - 0.05);
-    width = Math.round(width * 0.88);
-    height = Math.round(height * 0.88);
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) throw new Error("Seu navegador não conseguiu processar a imagem.");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0, width, height);
+      blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+      if (!blob) throw new Error("Não foi possível converter a imagem para WebP.");
+      if (blob.size <= targetBytes || width <= 900) break;
+      quality = Math.max(0.68, quality - 0.05);
+      width = Math.round(width * 0.88);
+      height = Math.round(height * 0.88);
+    }
+
+    if (!blob) throw new Error("Não foi possível processar a imagem.");
+    const baseName = file.name.replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "-") || "item";
+    return {
+      file: new File([blob], `${baseName}.webp`, { type: "image/webp" }),
+      width,
+      height,
+    };
+  } finally {
+    bitmap.close();
   }
-
-  bitmap.close();
-  if (!blob) throw new Error("Não foi possível processar a imagem.");
-  const baseName = file.name.replace(/\.[^.]+$/, "").replace(/[^a-z0-9_-]+/gi, "-") || "item";
-  return {
-    file: new File([blob], `${baseName}.webp`, { type: "image/webp" }),
-    width,
-    height,
-  };
 }

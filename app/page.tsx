@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import {
   Compass,
@@ -24,20 +24,23 @@ async function consumeOAuthSessionFromUrl() {
 
   if (!accessToken || !refreshToken) return null;
 
-  const { data, error } = await supabase.auth.setSession({
-    access_token: accessToken,
-    refresh_token: refreshToken,
-  });
+  try {
+    const { data, error } = await supabase.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+    });
 
-  if (error) throw error;
-
-  window.history.replaceState(
-    window.history.state,
-    "",
-    `${window.location.pathname}${window.location.search}`,
-  );
-
-  return data.session;
+    if (error) throw error;
+    return data.session;
+  } finally {
+    // Never leave OAuth credentials in the address bar/history, even when the
+    // callback is expired or malformed.
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.search}`,
+    );
+  }
 }
 import { explainAppError, validateAttachmentInput, validateBookingInput, validateTripInput } from "@/lib/validation";
 import { calculateMilesTotalCents, centsToInputValue, parseMoneyToCents } from "@/lib/money";
@@ -56,6 +59,7 @@ import {
   type ItineraryStopDraft,
 } from "@/lib/itinerary";
 import { ShoppingDialog, ShoppingView, type ShoppingDialogState } from "@/app/shopping";
+import { useDialogFocus } from "@/lib/use-dialog-focus";
 import {
   compressShoppingImage,
   coerceShoppingCurrency,
@@ -204,6 +208,71 @@ type InvitationItem = {
   role: "viewer" | "editor";
   status: string;
   direction: "received" | "sent";
+};
+
+type TripMemberRow = {
+  user_id: string;
+  role: "owner" | "editor" | "viewer";
+};
+
+type BookingAttachmentRow = {
+  id: string;
+  storage_path: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  created_at: string;
+};
+
+type BookingRow = {
+  id: string;
+  category: string;
+  title: string;
+  provider: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  status: string;
+  payment_kind: "cash" | "miles";
+  cash_amount_cents: number | null;
+  miles_amount: number | null;
+  mile_thousand_cost_cents: number | null;
+  fees_cents: number | null;
+  free_cancellation_until: string | null;
+  external_url?: string | null;
+  updated_at: string;
+  booking_attachments: BookingAttachmentRow[];
+};
+
+type TripRow = {
+  id: string;
+  owner_id: string;
+  title: string;
+  destination: string;
+  description: string | null;
+  starts_on: string;
+  ends_on: string;
+  status: string;
+  budget_cents: number | null;
+  updated_at: string;
+  trip_members: TripMemberRow[];
+  bookings: BookingRow[];
+};
+
+type InvitationTripRow = {
+  title: string;
+  destination: string;
+  starts_on: string;
+  ends_on: string;
+};
+
+type InvitationRow = {
+  id: string;
+  invited_email: string;
+  role: "viewer" | "editor";
+  status: string;
+  invited_by: string;
+  invited_user_id: string;
+  trips: InvitationTripRow | InvitationTripRow[] | null;
 };
 
 type ShoppingImageRow = {
@@ -1115,7 +1184,10 @@ function Dashboard({
           <article className="deadline-card">
             <span className="deadline-icon">!</span>
             <div><strong>Prazo de cancelamento</strong><p>{nextDeadline.title}: <b>{nextDeadline.cancel}</b>.</p></div>
-            <button onClick={() => viewTrip(activeTrip.id)}>→</button>
+            <button
+              aria-label={`Ver reservas e prazo de cancelamento de ${nextDeadline.title}`}
+              onClick={() => viewTrip(activeTrip.id)}
+            >→</button>
           </article>
         )}
       </aside>
@@ -1341,6 +1413,8 @@ function AttachmentPreviewDialog({
   download: (attachment: BookingAttachment) => Promise<void>;
 }) {
   const isImage = attachment.contentType.startsWith("image/");
+  const dialogRef = useRef<HTMLElement>(null);
+  useDialogFocus(dialogRef, attachment.id);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -1355,13 +1429,13 @@ function AttachmentPreviewDialog({
 
   return (
     <div className="attachment-preview-backdrop" role="presentation">
-      <section className="attachment-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="attachment-preview-title">
+      <section ref={dialogRef} tabIndex={-1} className="attachment-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="attachment-preview-title">
         <header>
           <div>
             <small>COMPROVANTE</small>
             <h2 id="attachment-preview-title">{attachment.fileName}</h2>
           </div>
-          <button type="button" onClick={close} aria-label="Fechar comprovante">×</button>
+          <button type="button" data-dialog-initial-focus onClick={close} aria-label="Fechar comprovante">×</button>
         </header>
         <div className={`attachment-preview-content ${isImage ? "image" : "pdf"}`}>
           {isImage
@@ -2041,7 +2115,7 @@ function InvitesView({
             <div><strong>{invitation.email}</strong><small>{invitation.tripTitle}</small></div>
             <span className={`permission-pill ${invitation.role === "viewer" ? "view" : ""}`}>{invitation.role === "editor" ? "Pode editar" : "Somente leitura"}</span>
             <span className={`status-pill ${invitation.status === "pending" ? "pending-status" : ""}`}>{invitation.status === "accepted" ? "Aceito" : invitation.status === "declined" ? "Recusado" : "Pendente"}</span>
-            <button title="Em desenvolvimento" disabled>•••</button>
+            <button aria-label="Mais opções de convite (em desenvolvimento)" title="Em desenvolvimento" disabled>•••</button>
           </article>
         ))}
         {!sent.length && <p className="empty-inline">Você ainda não enviou convites.</p>}
@@ -2083,21 +2157,16 @@ function ModalDialog({
     ? trips.find((trip) => trip.id === initialTripId) || null
     : null;
   const draftKey = modal === "booking"
-    ? `booking:${editingBooking ? `edit:${editingBooking.id}` : "new"}`
+    ? editingBooking
+      ? `booking:edit:${editingBooking.id}`
+      : initialTripId
+        ? `booking:new:${initialTripId}`
+        : "booking:new"
     : modal === "trip"
       ? editingTrip ? `trip:edit:${editingTrip.id}` : "trip"
       : modal || "trip";
   const [formDrafts, setFormDrafts] = useState<FormDrafts>(() => {
     const savedDrafts = readFormDrafts(draftOwnerId);
-
-    // Nova reserva sempre abre limpa (só pré-seleciona a viagem do contexto, se houver).
-    if (modal === "booking" && !editingBooking) {
-      const freshDraft = initialTripId ? { tripId: initialTripId } : {};
-      const nextDrafts = { ...savedDrafts, [draftKey]: freshDraft };
-      persistFormDrafts(draftOwnerId, nextDrafts);
-      return nextDrafts;
-    }
-
     const savedDraft = savedDrafts[draftKey] || {};
     const sourceDraft = editingBooking
       ? bookingToFormDraft(editingBooking)
@@ -2128,7 +2197,11 @@ function ModalDialog({
   const [confirmRemoveAttachmentId, setConfirmRemoveAttachmentId] = useState("");
   const [removingAttachmentId, setRemovingAttachmentId] = useState("");
   const [confirmDeleteBooking, setConfirmDeleteBooking] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
+  useDialogFocus(dialogRef, modal || false);
   const currentDraft = formDrafts[draftKey] || {};
+  const bookingType = currentDraft.category || editingBooking?.category || "flight";
+  const paymentType = currentDraft.paymentType || editingBooking?.paymentKind || "cash";
   const clearDraft = useCallback(() => {
     setFormDrafts((current) => {
       const next = { ...current, [draftKey]: {} };
@@ -2142,14 +2215,13 @@ function ModalDialog({
       setError("Salve ou remova o comprovante selecionado antes de fechar.");
       return;
     }
-    // Nova reserva: limpa rascunho ao fechar para o próximo open nascer vazio.
-    if (discardDraft || (modal === "booking" && !editingBooking)) clearDraft();
+    if (discardDraft) clearDraft();
     setSelectedFile(null);
     setSelectedFilePreview("");
     setBusy(false);
     setError("");
     close();
-  }, [clearDraft, close, editingBooking, modal, selectedFile]);
+  }, [clearDraft, close, selectedFile]);
 
   useEffect(() => {
     if (!modal) return;
@@ -2161,7 +2233,7 @@ function ModalDialog({
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape" && !busy) {
         event.preventDefault();
-        closeDialog(true);
+        closeDialog();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -2386,6 +2458,8 @@ function ModalDialog({
   return (
     <div className="modal-backdrop" role="presentation">
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className={`modal-card ${modal === "booking" ? "modal-card-booking" : ""}`}
         role="dialog"
         aria-modal="true"
@@ -2404,7 +2478,7 @@ function ModalDialog({
           <form className="app-form" onSubmit={submitTrip} noValidate>
             <label className="field">
               <span className="field-label">Nome da viagem</span>
-              <input className="field-control" name="title" placeholder="Ex.: Verão em Floripa" minLength={2} maxLength={120} value={currentDraft.title || ""} onChange={(event) => updateDraft("title", event.target.value)} required />
+              <input data-dialog-initial-focus className="field-control" name="title" placeholder="Ex.: Verão em Floripa" minLength={2} maxLength={120} value={currentDraft.title || ""} onChange={(event) => updateDraft("title", event.target.value)} required />
             </label>
             <label className="field">
               <span className="field-label">Destino</span>
@@ -2468,7 +2542,7 @@ function ModalDialog({
             </div>
             <label className="field">
               <span className="field-label">E-mail do usuário</span>
-              <input className="field-control" name="email" type="email" placeholder="viajante@email.com" value={currentDraft.email || ""} onChange={(event) => updateDraft("email", event.target.value)} required />
+              <input data-dialog-initial-focus className="field-control" name="email" type="email" placeholder="viajante@email.com" value={currentDraft.email || ""} onChange={(event) => updateDraft("email", event.target.value)} required />
             </label>
             <fieldset className="permission-fieldset">
               <legend className="field-label">Permissão na viagem</legend>
@@ -2567,6 +2641,7 @@ function ModalDialog({
               <label className="field">
                 <span className="field-label">Descrição</span>
                 <input
+                  data-dialog-initial-focus
                   className="field-control"
                   name="title"
                   minLength={2}
@@ -2864,6 +2939,9 @@ function ConfirmDeleteTripDialog({
   busy: boolean;
   error?: string;
 }) {
+  const dialogRef = useRef<HTMLElement>(null);
+  useDialogFocus(dialogRef, trip.id);
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape" && !busy) {
@@ -2878,6 +2956,8 @@ function ConfirmDeleteTripDialog({
   return (
     <div className="modal-backdrop" role="presentation">
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal-card modal-card-danger"
         role="dialog"
         aria-modal="true"
@@ -2907,7 +2987,7 @@ function ConfirmDeleteTripDialog({
           </div>
           {error && <p className="form-error">{error}</p>}
           <div className="modal-actions">
-            <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
+            <button type="button" data-dialog-initial-focus className="secondary-button" onClick={onClose} disabled={busy}>
               Cancelar
             </button>
             <button type="button" className="danger-button" onClick={onConfirm} disabled={busy}>
@@ -2967,6 +3047,10 @@ export default function Home() {
       return;
     }
 
+    // Supabase cannot infer nested relations from a dynamically composed select.
+    // Keep the runtime query flexible while type-checking the shape we consume below.
+    const tripRows = (data || []) as unknown as TripRow[];
+
     const accents = ["forest", "sunset", "ocean", "sage"];
     const statusLabels: Record<string, string> = {
       planned: "Previsto",
@@ -2981,7 +3065,7 @@ export default function Home() {
       insurance: { icon: "✚", tone: "gold" },
       fuel: { icon: "◈", tone: "gold" },
     };
-    setReservationItems((data || []).flatMap((trip) => (trip.bookings || []).map((booking) => {
+    setReservationItems(tripRows.flatMap((trip) => (trip.bookings || []).map((booking) => {
       const valueCents = booking.payment_kind === "miles"
         ? calculateMilesTotalCents(booking.miles_amount, booking.mile_thousand_cost_cents, booking.fees_cents || 0)
         : (booking.cash_amount_cents || 0) + (booking.fees_cents || 0);
@@ -3043,7 +3127,7 @@ export default function Home() {
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       };
     })));
-    setTrips((data || []).map((trip, index) => {
+    setTrips(tripRows.map((trip, index) => {
       const totalCents = (trip.bookings || []).reduce((sum, booking) => {
         if (booking.status === "cancelled") return sum;
         const bookingTotal = booking.payment_kind === "miles"
@@ -3075,7 +3159,7 @@ export default function Home() {
     }));
 
     const tripPermissions = new Map(
-      (data || []).map((trip) => [
+      tripRows.map((trip) => [
         trip.id,
         trip.owner_id === currentUserId
           || trip.trip_members?.some((member) => member.user_id === currentUserId && (member.role === "owner" || member.role === "editor"))
@@ -3236,16 +3320,22 @@ export default function Home() {
     if (invitationError) {
       setNotice(invitationError.message);
     } else {
-      setInvitations((invitationData || []).map((invitation) => ({
-        id: invitation.id,
-        tripTitle: invitation.trips?.title || "Viagem compartilhada",
-        destination: invitation.trips?.destination || "Destino a definir",
-        dates: invitation.trips ? formatTripDates(invitation.trips.starts_on, invitation.trips.ends_on) : "Datas a definir",
-        email: invitation.invited_email,
-        role: invitation.role as "viewer" | "editor",
-        status: invitation.status,
-        direction: invitation.invited_by === authData.user?.id ? "sent" : "received",
-      })));
+      const invitationRows = (invitationData || []) as unknown as InvitationRow[];
+      setInvitations(invitationRows.map((invitation) => {
+        const invitationTrip = Array.isArray(invitation.trips) ? invitation.trips[0] : invitation.trips;
+        return {
+          id: invitation.id,
+          tripTitle: invitationTrip?.title || "Viagem compartilhada",
+          destination: invitationTrip?.destination || "Destino a definir",
+          dates: invitationTrip
+            ? formatTripDates(invitationTrip.starts_on, invitationTrip.ends_on)
+            : "Datas a definir",
+          email: invitation.invited_email,
+          role: invitation.role,
+          status: invitation.status,
+          direction: invitation.invited_by === authData.user?.id ? "sent" : "received",
+        };
+      }));
     }
   }, []);
 
@@ -3690,45 +3780,44 @@ export default function Home() {
       purchased_at: purchasedAt,
     };
 
-    let itemId = editingItem?.id || "";
-    if (editingItem) {
-      const update = await supabase
-        .from("shopping_items")
-        .update(itemPayload)
-        .eq("id", editingItem.id)
-        .eq("updated_at", editingItem.updatedAt)
-        .select("id")
-        .single();
-      if (update.error) throw update.error;
-    } else {
-      const creation = await supabase
-        .from("shopping_items")
-        .insert({ ...itemPayload, created_by: session.user.id })
-        .select("id")
-        .single();
-      if (creation.error) throw creation.error;
-      itemId = creation.data.id;
-    }
-
-    // On create: insert the first purchase option. On edit: never overwrite other sources.
-    if (draft.source) {
-      if (draft.source.isPreferred) {
-        const reset = await supabase.from("shopping_item_sources").update({ is_preferred: false }).eq("item_id", itemId);
-        if (reset.error) throw reset.error;
-      }
-      const sourcePayload = { item_id: itemId, ...shoppingSourcePayload(draft.source) };
-      const sourceResult = await supabase.from("shopping_item_sources").insert(sourcePayload);
-      if (sourceResult.error) throw sourceResult.error;
-    }
-
     const existingImageCount = editingItem?.images.length || 0;
     if (existingImageCount + draft.imageFiles.length > 5) {
       throw new Error(`Este item já tem ${existingImageCount} imagem(ns). O limite total é 5.`);
     }
+
+    // Decode and compress every image before changing persisted item fields. A
+    // malformed or oversized source therefore cannot leave a partially saved edit.
+    const processedImages = [];
+    for (const imageFile of draft.imageFiles) {
+      processedImages.push(await compressShoppingImage(imageFile, draft.legibilityMode));
+    }
+
+    let itemId = editingItem?.id || "";
+    let createdItem = false;
     const uploadedPaths: string[] = [];
+    const insertedImageIds: string[] = [];
     try {
-      for (let index = 0; index < draft.imageFiles.length; index += 1) {
-        const processed = await compressShoppingImage(draft.imageFiles[index], draft.legibilityMode);
+      if (!editingItem) {
+        const creation = await supabase
+          .from("shopping_items")
+          .insert({ ...itemPayload, created_by: session.user.id })
+          .select("id")
+          .single();
+        if (creation.error) throw creation.error;
+        itemId = creation.data.id;
+        createdItem = true;
+      }
+
+      // A new item may include its first purchase option. Existing options are
+      // edited independently and are never overwritten here.
+      if (!editingItem && draft.source) {
+        const sourcePayload = { item_id: itemId, ...shoppingSourcePayload(draft.source) };
+        const sourceResult = await supabase.from("shopping_item_sources").insert(sourcePayload);
+        if (sourceResult.error) throw sourceResult.error;
+      }
+
+      for (let index = 0; index < processedImages.length; index += 1) {
+        const processed = processedImages[index];
         const path = `${list.tripId}/${itemId}/${session.user.id}/${crypto.randomUUID()}.webp`;
         const upload = await supabase.storage.from("shopping-images").upload(path, processed.file, {
           contentType: "image/webp",
@@ -3736,21 +3825,60 @@ export default function Home() {
         });
         if (upload.error) throw upload.error;
         uploadedPaths.push(path);
-        const imageInsert = await supabase.from("shopping_item_images").insert({
-          item_id: itemId,
-          storage_path: path,
-          file_name: processed.file.name,
-          content_type: processed.file.type,
-          size_bytes: processed.file.size,
-          width: processed.width,
-          height: processed.height,
-          is_primary: existingImageCount === 0 && index === 0,
-          position: existingImageCount + index,
-        });
+        const imageInsert = await supabase
+          .from("shopping_item_images")
+          .insert({
+            item_id: itemId,
+            storage_path: path,
+            file_name: processed.file.name,
+            content_type: processed.file.type,
+            size_bytes: processed.file.size,
+            width: processed.width,
+            height: processed.height,
+            is_primary: existingImageCount === 0 && index === 0,
+            position: existingImageCount + index,
+          })
+          .select("id")
+          .single();
         if (imageInsert.error) throw imageInsert.error;
+        insertedImageIds.push(imageInsert.data.id);
+      }
+
+      // For edits, update fields only after every new image is safely stored. An
+      // optimistic-lock conflict can then remove those uploads without changing
+      // the original item.
+      if (editingItem) {
+        const update = await supabase
+          .from("shopping_items")
+          .update(itemPayload)
+          .eq("id", editingItem.id)
+          .eq("updated_at", editingItem.updatedAt)
+          .select("id")
+          .single();
+        if (update.error) throw update.error;
       }
     } catch (error) {
-      if (uploadedPaths.length) await supabase.storage.from("shopping-images").remove(uploadedPaths);
+      if (uploadedPaths.length) {
+        const storageRollback = await supabase.storage.from("shopping-images").remove(uploadedPaths);
+        if (storageRollback.error) {
+          throw new Error(
+            "O salvamento falhou e os arquivos enviados não puderam ser desfeitos. "
+            + "O item foi preservado para permitir uma nova tentativa com segurança.",
+          );
+        }
+      }
+
+      if (createdItem) {
+        const itemRollback = await supabase.from("shopping_items").delete().eq("id", itemId);
+        if (itemRollback.error) {
+          throw new Error("O salvamento falhou e o item parcial não pôde ser desfeito. Recarregue a lista antes de tentar novamente.");
+        }
+      } else if (insertedImageIds.length) {
+        const metadataRollback = await supabase.from("shopping_item_images").delete().in("id", insertedImageIds);
+        if (metadataRollback.error) {
+          throw new Error("O salvamento falhou e os metadados das novas imagens não puderam ser desfeitos. Recarregue a lista antes de tentar novamente.");
+        }
+      }
       throw error;
     }
 
@@ -3781,14 +3909,16 @@ export default function Home() {
   async function deleteShoppingItem(item: ShoppingItem) {
     if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
     const paths = item.images.map((image) => image.storagePath).filter(Boolean);
-    const removal = await supabase.from("shopping_items").delete().eq("id", item.id);
-    if (removal.error) throw removal.error;
     if (paths.length) {
       const storageRemoval = await supabase.storage.from("shopping-images").remove(paths);
       if (storageRemoval.error) {
-        console.warn("Falha ao limpar imagens de compra no storage após excluir item:", storageRemoval.error);
+        throw new Error("Não foi possível remover as imagens deste item. Nada foi excluído; tente novamente.");
       }
     }
+    // Storage authorization depends on the item still existing, so files must be
+    // removed before the database cascade removes their authorization metadata.
+    const removal = await supabase.from("shopping_items").delete().eq("id", item.id);
+    if (removal.error) throw removal.error;
     setShoppingLists((prev) => prev.map((list) => ({
       ...list,
       items: list.items.filter((candidate) => candidate.id !== item.id),
@@ -3946,19 +4076,17 @@ export default function Home() {
     if (!session) throw new Error("Sua sessão expirou. Entre novamente.");
     if (!booking.canEdit) throw new Error("Você não tem permissão para excluir esta reserva.");
 
-    // Remove a reserva primeiro (cascade limpa metadados dos anexos). Storage depois,
-    // para não perder comprovantes se o delete no banco falhar.
-    const removal = await supabase.from("bookings").delete().eq("id", booking.id);
-    if (removal.error) throw removal.error;
-
     const storagePaths = booking.attachments.map((attachment) => attachment.storagePath).filter(Boolean);
     if (storagePaths.length) {
       const storageRemoval = await supabase.storage.from("booking-attachments").remove(storagePaths);
       if (storageRemoval.error) {
-        // A reserva já saiu; não bloqueia o fluxo por arquivo órfão no storage.
-        console.warn("Falha ao limpar comprovantes no storage após excluir reserva:", storageRemoval.error);
+        throw new Error("Não foi possível remover os comprovantes. A reserva não foi excluída; tente novamente.");
       }
     }
+
+    // Storage authorization depends on the booking row, so delete its files first.
+    const removal = await supabase.from("bookings").delete().eq("id", booking.id);
+    if (removal.error) throw removal.error;
 
     if (
       attachmentPreview
@@ -3994,10 +4122,7 @@ export default function Home() {
         return;
       }
     } else {
-      const { error } = await supabase
-        .from("trip_invitations")
-        .update({ status: "declined", responded_at: new Date().toISOString() })
-        .eq("id", id);
+      const { error } = await supabase.rpc("decline_trip_invitation", { requested_invitation_id: id });
       if (error) {
         setNotice(error.message);
         return;
@@ -4127,7 +4252,7 @@ export default function Home() {
                   lodgingName: reservation.title,
                   lodgingType,
                   lodgingAddress: "",
-                  lodgingMapUrl: `https://www.google.com/maps/dir/?api=1&destination=${mapQuery}`,
+                  lodgingMapUrl: `https://www.google.com/maps/search/?api=1&query=${mapQuery}`,
                   checkInTime: "15:00",
                   checkOutTime: "11:00",
                   attachmentName: reservation.attachments[0]?.fileName || "",
@@ -4257,21 +4382,23 @@ export default function Home() {
                 .flatMap((list) => list.items.flatMap((item) => item.images.map((image) => image.storagePath)))
                 .filter(Boolean);
 
-              const { error } = await supabase.from("trips").delete().eq("id", tripToDelete.id);
-              if (error) throw error;
-
               if (bookingPaths.length) {
                 const storageRemoval = await supabase.storage.from("booking-attachments").remove(bookingPaths);
                 if (storageRemoval.error) {
-                  console.warn("Falha ao limpar comprovantes após excluir a viagem:", storageRemoval.error);
+                  throw new Error("Não foi possível remover os comprovantes da viagem. Nada foi excluído; tente novamente.");
                 }
               }
               if (shoppingPaths.length) {
                 const storageRemoval = await supabase.storage.from("shopping-images").remove(shoppingPaths);
                 if (storageRemoval.error) {
-                  console.warn("Falha ao limpar imagens de compras após excluir a viagem:", storageRemoval.error);
+                  throw new Error("Não foi possível remover as imagens de compras. A viagem não foi excluída; tente novamente.");
                 }
               }
+
+              // Both Storage policies consult records that the trip cascade removes.
+              // Clean the private objects while those authorization rows still exist.
+              const { error } = await supabase.from("trips").delete().eq("id", tripToDelete.id);
+              if (error) throw error;
 
               const deletedId = tripToDelete.id;
               const deletedTitle = tripToDelete.title;

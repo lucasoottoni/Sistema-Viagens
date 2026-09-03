@@ -58,12 +58,14 @@ centralizando planejamento, reservas, custos, milhas, comprovantes e colaboraç�
 - A cidade é uma etapa do roteiro; a hospedagem é um item independente dentro
   dela. Assim, duas hospedagens na mesma cidade não se sobrescrevem.
 - Antes de importar uma hospedagem, o usuário revisa a cidade; as datas de
-  check-in e check-out, tipo, endereço e link de rota são aproveitados sem
+  check-in e check-out, tipo, endereço e link de localização são aproveitados sem
   alterar a reserva original.
-- Cada cidade aceita itens nas categorias hospedagem, restaurante, loja, lugar,
-  experiência, noite, deslocamento e outros.
+- Cada cidade aceita itens nas categorias hospedagem, restaurante, supermercado,
+  loja/compras, ponto turístico, experiência, vida noturna, deslocamento e outros.
 - Itens podem ter data, horário, status, nome do local, endereço, link de mapa,
   link externo e detalhes.
+- Links do Google Maps abrem somente o local pesquisado; a rota e o ponto de
+  partida são escolhidos pelo usuário no momento da navegação.
 - Ideias sem data aparecem depois dos compromissos programados.
 - Proprietários e editores podem criar, alterar e excluir; leitores apenas
   consultam.

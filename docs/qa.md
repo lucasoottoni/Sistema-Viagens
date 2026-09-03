@@ -29,8 +29,40 @@ Executada com `npm run lint` e `npm test`:
 - todas as categorias previstas no banco disponíveis no formulário de reserva;
 - distinção visual e textual entre viagem concluída e cancelada;
 - seletor de horário sem violação das regras de efeitos do React.
+- typecheck integral do cliente, compatibilidade Cloudflare/Vinext e build Nitro
+  para Vercel;
+- auditoria de dependências com zero vulnerabilidades conhecidas;
+- privilégios mínimos do Postgres, proteção contra alteração de papel em
+  convites e bloqueio de escrita direta em participantes;
+- compensação de falhas parciais no upload de imagens e ordem segura de remoção
+  no Storage privado;
+- foco inicial, confinamento de Tab e retorno de foco nos diálogos;
+- validação de valores fora da precisão segura do JavaScript e imagens de origem
+  de até 20 MB.
 
-## Verificação manual no navegador
+## Auditoria no navegador — 23/08/2026
+
+Executada em navegador real com sessão e respostas do Supabase isoladas por
+fixtures, sem gravar ou apagar dados do usuário:
+
+- todas as seis áreas em 320, 390, 768 e 1440 px, sem overflow horizontal;
+- dashboard com 160.000 milhas × R$ 12,50/milheiro + R$ 600 = R$ 2.600;
+- abertura e edição de reserva existente sem erro de execução;
+- preservação do rascunho de nova reserva após fechar e recarregar, com descarte
+  somente pelo botão Cancelar;
+- roteiro com categoria supermercado e link de pesquisa do local no Google Maps,
+  sem origem/rota pré-montada;
+- edição e validação dos formulários da lista de compras;
+- foco de teclado dentro dos diálogos e retorno ao acionador;
+- nenhuma exceção de página ou erro de console durante a matriz final.
+
+No Supabase remoto, as 17 migrations locais/remotas ficaram alinhadas e
+`db lint --linked --schema public` não encontrou erro de schema.
+
+## Registros manuais de ciclos anteriores
+
+Os itens abaixo foram registrados em execuções anteriores e não substituem a
+revalidação após mudanças de configuração em Auth, SMTP ou Storage:
 
 - login e recuperação de senha com entrega real de e-mail;
 - retorno do link de recuperação;
@@ -62,7 +94,7 @@ Executada com `npm run lint` e `npm test`:
 - leitura das dez hospedagens reais como sugestões, com períodos preservados e
   normalização de `Hotel Austin` para `Austin`;
 - importação das hospedagens como itens `Hospedagem`, com check-in às 15:00,
-  check-out às 11:00, vínculo à reserva original e link de rota;
+  check-out às 11:00, vínculo à reserva original e link de localização;
 - RLS habilitado e quatro políticas ativas em cada tabela do roteiro.
 
 ## Ainda não homologado como pronto
@@ -75,10 +107,12 @@ Executada com `npm run lint` e `npm test`:
 - comparativo entre orçamento inicial e custos já mapeados;
 - campos complementares de reserva: fornecedor, código de confirmação,
   observações e política textual de cancelamento;
-- matriz em aparelhos físicos e navegadores além do Chrome.
 - revisão e importação de cidades sugeridas por hospedagens;
 - perfis editor e somente leitura no roteiro;
-- layout do roteiro em desktop e no viewport móvel de 390 × 844.
+- revalidação da entrega real de confirmação/recuperação de e-mail após a configuração definitiva
+  de SMTP e URLs de produção;
+- matriz em Safari/iOS e Chrome/Android físicos.
 
-Controles visuais dessas funcionalidades permanecem desabilitados enquanto não
-há implementação correspondente.
+Busca e notificações permanecem visualmente desabilitadas enquanto não há
+implementação correspondente; os demais itens exigem homologação, não necessariamente
+nova interface.

@@ -1,4 +1,5 @@
 import { eachDateOnly } from "./dates.ts";
+import { parseTimeValue } from "./time.ts";
 import { validateExternalUrl } from "./validation.ts";
 
 export type ItineraryItemCategory =
@@ -210,8 +211,8 @@ export function validateItineraryStop(
   if ((draft.lodgingAddress || "").trim().length > 500) return "O endereço da acomodação deve ter no máximo 500 caracteres.";
   const lodgingMapError = validateExternalUrl(draft.lodgingMapUrl || "");
   if (lodgingMapError) return `Mapa da acomodação: ${lodgingMapError}`;
-  if (draft.checkInTime && !/^\d{2}:\d{2}$/.test(draft.checkInTime)) return "O horário de check-in é inválido.";
-  if (draft.checkOutTime && !/^\d{2}:\d{2}$/.test(draft.checkOutTime)) return "O horário de check-out é inválido.";
+  if (draft.checkInTime && !parseTimeValue(draft.checkInTime)) return "O horário de check-in é inválido.";
+  if (draft.checkOutTime && !parseTimeValue(draft.checkOutTime)) return "O horário de check-out é inválido.";
   const outOfRange = items.find((item) => {
     if (item.plannedOn && (item.plannedOn < draft.startsOn || item.plannedOn > draft.endsOn)) return true;
     if (item.endsOn && (item.endsOn < draft.startsOn || item.endsOn > draft.endsOn)) return true;
@@ -241,8 +242,8 @@ export function validateItineraryItem(
   if (draft.category === "lodging" && (!draft.plannedOn || !draft.endsOn)) {
     return "Informe as datas de check-in e check-out da hospedagem.";
   }
-  if (draft.plannedTime && !/^\d{2}:\d{2}$/.test(draft.plannedTime)) return "O horário inicial é inválido.";
-  if (draft.endsTime && !/^\d{2}:\d{2}$/.test(draft.endsTime)) return "O horário final é inválido.";
+  if (draft.plannedTime && !parseTimeValue(draft.plannedTime)) return "O horário inicial é inválido.";
+  if (draft.endsTime && !parseTimeValue(draft.endsTime)) return "O horário final é inválido.";
   if (draft.locationName.trim().length > 160) return "O nome do local deve ter no máximo 160 caracteres.";
   if (draft.address.trim().length > 500) return "O endereço deve ter no máximo 500 caracteres.";
   if (draft.details.trim().length > 4000) return "Os detalhes devem ter no máximo 4.000 caracteres.";

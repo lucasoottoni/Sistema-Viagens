@@ -1523,7 +1523,7 @@ input:-webkit-autofill:active {
 .financial-kpi-grid {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .financial-kpi-card {
@@ -1534,6 +1534,7 @@ input:-webkit-autofill:active {
   flex-direction: column;
   justify-content: space-between;
   min-height: 110px;
+  min-width: 0;
   padding: 13px 15px;
   transition: all 0.15s ease;
 }
@@ -4599,6 +4600,7 @@ button.itinerary-item-hit:focus-visible {
 @media (max-width: 1180px) {
   .dashboard-grid { grid-template-columns: minmax(0, 1fr) 300px; }
   .app-main { padding-left: 28px; padding-right: 28px; }
+  .financial-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric-grid { grid-template-columns: repeat(2, 1fr); }
   .trip-meta-row { gap: 14px; }
   .category-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -4772,6 +4774,9 @@ button.itinerary-item-hit:focus-visible {
     flex-direction: column;
     gap: 3px;
     flex: 1;
+    height: 100%;
+    justify-content: center;
+    min-height: 44px;
     min-width: 0;
   }
   .mobile-nav button span { align-items: center; display: flex; font-size: 18px; height: 20px; justify-content: center; }
@@ -5606,6 +5611,8 @@ button.itinerary-item-hit:focus-visible {
   .shopping-summary-actions { flex-direction: row; grid-column: 1 / -1; }
   .shopping-toolbar { align-items: stretch; flex-direction: column; }
   .shopping-list-tabs { max-width: 100%; }
+  .shopping-item-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shopping-item-meta span:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 720px) {
   .shopping-summary { gap: 18px; grid-template-columns: 1fr; padding: 24px 20px; }
@@ -5624,7 +5631,7 @@ button.itinerary-item-hit:focus-visible {
   .shopping-item-content h3 { font-size: 17px; }
   .shopping-item-specs { font-size: 10.5px; }
   .shopping-item-description { font-size: 12px; }
-  .shopping-item-meta { grid-column: 1 / -1; grid-template-columns: repeat(2, 1fr); }
+  .shopping-item-meta { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shopping-item-meta span:last-child { grid-column: 1 / -1; }
   .shopping-item-actions .shopping-buy-button,
   .shopping-item-actions .shopping-cost-button { flex-basis: 100%; margin-left: 0; text-align: center; }

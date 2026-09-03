@@ -77,6 +77,14 @@ test("validates shopping links, delivery windows and image limits", () => {
   const tooManyImages = validDraft();
   tooManyImages.imageFiles = Array.from({ length: 6 }, () => ({}));
   assert.match(validateShoppingDraft(tooManyImages), /5 imagens/i);
+
+  const oversizedImage = validDraft();
+  oversizedImage.imageFiles = [{ name: "foto.jpg", type: "image/jpeg", size: 21 * 1024 * 1024 }];
+  assert.match(validateShoppingDraft(oversizedImage), /20 MB/i);
+
+  const invalidPrice = validDraft();
+  invalidPrice.targetPriceCents = -1;
+  assert.match(validateShoppingDraft(invalidPrice), /preços válidos/i);
 });
 
 test("accepts BRL and USD on shopping drafts and rejects unknown currencies", () => {

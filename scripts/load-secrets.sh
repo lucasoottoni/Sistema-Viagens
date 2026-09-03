@@ -15,6 +15,9 @@ set -euo pipefail
 _partiu_script_dir() {
   if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
     cd "$(dirname "${BASH_SOURCE[0]}")" && pwd
+  elif [[ -n "${ZSH_VERSION:-}" ]]; then
+    local source_path="${(%):-%x}"
+    cd "$(dirname "$source_path")" && pwd
   else
     cd "$(dirname "$0")" && pwd
   fi

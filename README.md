@@ -42,6 +42,7 @@ Preencha `.env.local` com a URL e a chave pública do projeto Supabase:
 ```dotenv
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```
 
 O ambiente local já usado neste workspace possui essas variáveis. O arquivo
@@ -68,6 +69,9 @@ As migrações estão em `supabase/migrations/`:
 - `202608120001` a `202608120003`: hospedagem como item do roteiro;
 - `202608130001_integrity_invites_and_periods.sql`: congela e-mail do perfil,
   expira convites e impede reservas/itens fora do período.
+- `202608230001` a `202608230003`: privilégios mínimos, respostas de convite
+  protegidas, integridade de registros e escrita de participantes somente pelos
+  fluxos auditados de criação/aceite.
 
 Consulte `AI_PROJECT_CONTEXT.local.md` para saber quais migrações já foram
 aplicadas no projeto Supabase conectado.
@@ -76,10 +80,12 @@ aplicadas no projeto Supabase conectado.
 
 ```bash
 npm run lint
+npm run typecheck
 npm test
+npm run build:vercel
 ```
 
-`npm test` inclui o build de produção, validações de viagens, reservas e roteiro,
+`npm test` já inclui o typecheck, o build de produção, validações de viagens, reservas e roteiro,
 o shell renderizado, a integração de autenticação, o Storage e as proteções
 principais do banco. A matriz executada e as lacunas ainda não homologadas estão em
 [`docs/qa.md`](docs/qa.md).

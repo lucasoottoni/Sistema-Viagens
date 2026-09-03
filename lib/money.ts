@@ -71,7 +71,9 @@ export function parseMoneyToCents(input: FormDataEntryValue | string | null) {
   }
 
   const amount = Number(`${negative ? "-" : ""}${normalized}`);
-  return Number.isFinite(amount) ? Math.round(amount * 100) : null;
+  if (!Number.isFinite(amount)) return null;
+  const cents = Math.round(amount * 100);
+  return Number.isSafeInteger(cents) ? cents : null;
 }
 
 export function calculateMilesTotalCents(

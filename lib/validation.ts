@@ -103,14 +103,20 @@ export function validateBookingInput(input: BookingValidationInput) {
 
   if (input.paymentKind === "cash") {
     if (!input.cashRaw || input.cashAmountCents === null) return "Informe um valor válido em reais.";
+    if (!Number.isSafeInteger(input.cashAmountCents)) return "O valor da reserva é muito alto.";
     if (input.cashAmountCents < 0) return "O valor da reserva não pode ser negativo.";
   } else {
     if (!input.milesAmount || input.milesAmount <= 0) return "Informe uma quantidade de milhas maior que zero.";
+    if (!Number.isSafeInteger(input.milesAmount)) return "Informe uma quantidade válida de milhas.";
     if (!input.mileCostRaw || input.mileThousandCostCents === null) return "Informe o custo do milheiro.";
+    if (!Number.isSafeInteger(input.mileThousandCostCents) || input.mileThousandCostCents > 2_147_483_647) {
+      return "O custo do milheiro é muito alto.";
+    }
     if (input.mileThousandCostCents < 0) return "O custo do milheiro não pode ser negativo.";
   }
 
   if (input.feesRaw && input.feesCents === null) return "Informe um valor válido para as taxas.";
+  if (input.feesCents !== null && !Number.isSafeInteger(input.feesCents)) return "O valor das taxas é muito alto.";
   if (input.feesCents !== null && input.feesCents < 0) return "As taxas não podem ser negativas.";
 
   const urlError = validateExternalUrl(input.externalUrl);

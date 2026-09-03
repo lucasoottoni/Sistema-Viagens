@@ -1,48 +1,54 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import "./globals.css";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const requestHeaders = await headers();
-  const host =
-    requestHeaders.get("x-forwarded-host") ??
-    requestHeaders.get("host") ??
-    "localhost:3000";
-  const protocol =
-    requestHeaders.get("x-forwarded-proto") ??
-    (host.includes("localhost") ? "http" : "https");
-  const origin = `${protocol}://${host}`;
+function configuredMetadataBase() {
+  const configuredHost =
+    process.env.NEXT_PUBLIC_SITE_URL
+    || process.env.VERCEL_PROJECT_PRODUCTION_URL
+    || process.env.VERCEL_URL;
+  const candidate = configuredHost
+    ? (/^https?:\/\//i.test(configuredHost) ? configuredHost : `https://${configuredHost}`)
+    : "http://localhost:3000";
 
-  return {
-    title: "Partiu — Viagens claras. Custos sob controle.",
-    description:
-      "Organize viagens, reservas, custos, milhas, comprovantes e companheiros em um só lugar.",
-    icons: {
-      icon: "/favicon.svg",
-      shortcut: "/favicon.svg",
-    },
-    openGraph: {
-      title: "Partiu",
-      description: "Viagens claras. Custos sob controle.",
-      images: [
-        {
-          url: `${origin}/og.png`,
-          width: 1672,
-          height: 943,
-          alt: "Partiu — viagens claras e custos sob controle",
-        },
-      ],
-      locale: "pt_BR",
-      type: "website",
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: "Partiu",
-      description: "Viagens claras. Custos sob controle.",
-      images: [`${origin}/og.png`],
-    },
-  };
+  try {
+    const url = new URL(candidate);
+    if (url.protocol === "http:" || url.protocol === "https:") return url;
+  } catch {
+    // Fall through to a safe development origin when an environment value is invalid.
+  }
+  return new URL("http://localhost:3000");
 }
+
+export const metadata: Metadata = {
+  metadataBase: configuredMetadataBase(),
+  title: "Partiu — Viagens claras. Custos sob controle.",
+  description:
+    "Organize viagens, reservas, custos, milhas, comprovantes e companheiros em um só lugar.",
+  icons: {
+    icon: "/favicon.svg",
+    shortcut: "/favicon.svg",
+  },
+  openGraph: {
+    title: "Partiu",
+    description: "Viagens claras. Custos sob controle.",
+    images: [
+      {
+        url: "/og.png",
+        width: 1672,
+        height: 943,
+        alt: "Partiu — viagens claras e custos sob controle",
+      },
+    ],
+    locale: "pt_BR",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Partiu",
+    description: "Viagens claras. Custos sob controle.",
+    images: ["/og.png"],
+  },
+};
 
 export default function RootLayout({
   children,

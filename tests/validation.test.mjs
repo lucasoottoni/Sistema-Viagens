@@ -167,6 +167,7 @@ test("parses Brazilian and international decimal money inputs", () => {
   assert.equal(parseMoneyToCents("160.000"), 16000000);
   assert.equal(parseMoneyToCents("600"), 60000);
   assert.equal(parseMoneyToCents("abc"), null);
+  assert.equal(parseMoneyToCents("999999999999999999999"), null);
 });
 
 test("calculates the cash equivalent of miles plus fees", () => {
@@ -229,7 +230,7 @@ test("treats lodging as an itinerary item with its own check-in and check-out", 
     sourceBookingId: "booking-a",
     locationName: "Hotel",
     address: "Rua A",
-    mapUrl: "https://www.google.com/maps/dir/?api=1&destination=Rua+A",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=Rua+A",
     externalUrl: "",
     details: "",
     status: "booked",

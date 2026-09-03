@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   BedDouble,
   BusFront,
@@ -18,6 +18,7 @@ import { SelectField } from "@/lib/select-field";
 import { TimeField } from "@/lib/time-field";
 import { daysBetween, formatLongDate, formatShortDate } from "@/lib/dates";
 import { explainAppError } from "@/lib/validation";
+import { useDialogFocus } from "@/lib/use-dialog-focus";
 import {
   compareItineraryStops,
   formatItineraryLocation,
@@ -517,6 +518,13 @@ export function ItineraryDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
+  const dialogFocusKey = dialog.kind === "stop"
+    ? `stop:${dialog.stop?.id || "new"}`
+    : dialog.kind === "item"
+      ? `item:${dialog.item?.id || "new"}`
+      : "import";
+  useDialogFocus(dialogRef, dialogFocusKey);
   const [cityName, setCityName] = useState(dialog.kind === "stop" ? dialog.stop?.cityName || "" : "");
   const [region, setRegion] = useState(dialog.kind === "stop" ? dialog.stop?.region || "" : "");
   const [country, setCountry] = useState(dialog.kind === "stop" ? dialog.stop?.country || "" : "");
@@ -733,7 +741,7 @@ export function ItineraryDialog({
 
   return (
     <div className="modal-backdrop" role="presentation">
-      <section className="modal-card itinerary-modal" role="dialog" aria-modal="true" aria-labelledby="itinerary-modal-title">
+      <section ref={dialogRef} tabIndex={-1} className="modal-card itinerary-modal" role="dialog" aria-modal="true" aria-labelledby="itinerary-modal-title">
         <div className="modal-header">
           <div>
             <p className="eyebrow">{dialog.kind === "import" ? "ROTA INTELIGENTE" : "PLANEJE SEM PRESSA"}</p>
@@ -751,7 +759,7 @@ export function ItineraryDialog({
                 </header>
                 <label className="field">
                   <span className="field-label">Cidade</span>
-                  <input className="field-control" value={cityName} onChange={(event) => setCityName(event.target.value)} placeholder="Ex.: Austin" maxLength={120} autoFocus required />
+                  <input className="field-control" value={cityName} onChange={(event) => setCityName(event.target.value)} placeholder="Ex.: Austin" maxLength={120} data-dialog-initial-focus required />
                 </label>
                 <div className="form-grid">
                   <label className="field">
@@ -818,7 +826,7 @@ export function ItineraryDialog({
                 </div>
                 <label className="field">
                   <span className="field-label">Nome</span>
-                  <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={itineraryCategoryMeta[category].placeholder} maxLength={160} autoFocus required />
+                  <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={itineraryCategoryMeta[category].placeholder} maxLength={160} data-dialog-initial-focus required />
                 </label>
                 <div className="form-grid">
                   <div className="field">

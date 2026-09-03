@@ -91,6 +91,10 @@ test("validates itinerary item dates and external links", () => {
     validateItineraryItem({ ...validItem, mapUrl: "maps.example" }, validStop) || "",
     /Localização:.+http/i,
   );
+  assert.match(
+    validateItineraryItem({ ...validItem, plannedTime: "29:90" }, validStop) || "",
+    /horário inicial/i,
+  );
 });
 
 test("orders cities and itinerary items chronologically with ideas last", () => {
