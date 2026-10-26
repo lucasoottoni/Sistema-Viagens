@@ -4314,6 +4314,7 @@ button.financial-kpi-card:disabled {
   gap: 18px;
   grid-template-columns: 54px minmax(0, 1fr);
   position: relative;
+  scroll-margin-top: 24px;
 }
 .itinerary-stop:not(:last-child) { padding-bottom: 22px; }
 .itinerary-rail {
@@ -6455,6 +6456,7 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
   overflow: hidden;
   transition: all 180ms ease;
   box-shadow: 0 1px 3px rgba(24, 63, 54, 0.03);
+  scroll-margin-top: 24px;
 }
 
 .itinerary-city-accordion.is-expanded {

@@ -327,7 +327,7 @@ export function ItineraryView({
             const openNewItem = (plannedOn?: string) =>
               openDialog({ kind: "item", trip: activeTrip, stop, defaultPlannedOn: plannedOn || stop.startsOn, defaultStatus: "planned" });
             return (
-              <article className="itinerary-stop" key={stop.id}>
+              <article className="itinerary-stop" key={stop.id} id={`itinerary-stop-${stop.id}`}>
                 <div className="itinerary-rail" aria-hidden="true">
                   <span>{String(index + 1).padStart(2, "0")}</span>
                 </div>
@@ -374,7 +374,10 @@ export function ItineraryView({
                     {STOP_PLACES_LAYOUT === "accordion" ? (
                       /* Opção 3: Gaveta Retrátil como 1º item da cidade */
                       <>
-                        <div className={`itinerary-city-accordion ${stopAccordion[stop.id] ? "is-expanded" : ""}`}>
+                        <div
+                          className={`itinerary-city-accordion ${stopAccordion[stop.id] ? "is-expanded" : ""}`}
+                          id={`stop-accordion-${stop.id}`}
+                        >
                           <div
                             className="itinerary-city-accordion-header"
                             role="button"
@@ -442,7 +445,15 @@ export function ItineraryView({
                               <button
                                 type="button"
                                 className="itinerary-accordion-collapse-bottom-btn"
-                                onClick={() => setStopAccordion((prev) => ({ ...prev, [stop.id]: false }))}
+                                onClick={() => {
+                                  const target =
+                                    document.getElementById(`itinerary-stop-${stop.id}`) ||
+                                    document.getElementById(`stop-accordion-${stop.id}`);
+                                  setStopAccordion((prev) => ({ ...prev, [stop.id]: false }));
+                                  if (target) {
+                                    target.scrollIntoView({ behavior: "smooth", block: "start" });
+                                  }
+                                }}
                               >
                                 <span>▲</span> Recolher lista de lugares em {stop.cityName}
                               </button>
