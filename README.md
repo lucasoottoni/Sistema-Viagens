@@ -89,3 +89,24 @@ npm run build:vercel
 o shell renderizado, a integração de autenticação, o Storage e as proteções
 principais do banco. A matriz executada e as lacunas ainda não homologadas estão em
 [`docs/qa.md`](docs/qa.md).
+
+## Backup operacional (fora do navegador)
+
+O backup completo não fica exposto no painel da aplicação. Com `pg_dump`, a
+chave administrativa do Supabase e uma passphrase armazenadas apenas no
+ambiente local, gere um artefato cifrado:
+
+```bash
+export PARTIU_BACKUP_DATABASE_URL='postgresql://...'
+export PARTIU_BACKUP_SUPABASE_URL='https://seu-projeto.supabase.co'
+export PARTIU_BACKUP_SERVICE_ROLE_KEY='não coloque este valor no repositório'
+export PARTIU_BACKUP_PASSPHRASE='uma frase longa, guardada fora do Git'
+export PARTIU_BACKUP_ALLOW_REMOTE=1
+npm run backup:create -- --confirm CREATE_ENCRYPTED_BACKUP --output /caminho/seguro/partiu.partiu-backup
+npm run backup:verify -- --input /caminho/seguro/partiu.partiu-backup
+```
+
+O comando é somente leitura, não sobrescreve arquivos, não faz upload offsite e
+não exporta senhas, hashes, sessões ou tokens. Faça a cópia cifrada fora do
+projeto e ensaie a restauração primeiro em ambiente isolado; os limites e o
+procedimento estão em [`docs/qa.md`](docs/qa.md).

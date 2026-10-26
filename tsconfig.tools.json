@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "plugins": [],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": [
+    "drizzle.config.ts",
+    "vite.config.ts",
+    "build/**/*.ts",
+    "db/**/*.ts",
+    "worker/**/*.ts",
+    "examples/**/*.ts",
+    "examples/**/*.tsx"
+  ]
+}

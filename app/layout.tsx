@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AppErrorBoundary } from "@/components/app-error-boundary";
 
 function configuredMetadataBase() {
   const configuredHost =
@@ -57,7 +58,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR">
-      <body>{children}</body>
+      <body><AppErrorBoundary>{children}</AppErrorBoundary></body>
     </html>
   );
 }

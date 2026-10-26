@@ -15,6 +15,28 @@ export type ItineraryItemCategory =
 
 export type ItineraryItemStatus = "idea" | "planned" | "booked" | "done";
 
+/** A day on an idea describes availability, never a scheduled commitment. */
+export function isItineraryOption(item: { plannedOn: string; status?: ItineraryItemStatus }) {
+  return item.status === "idea" || !item.plannedOn;
+}
+
+/** Store a visible Markdown callout in the existing notes field, without a schema migration. */
+export function splitItineraryDetails(value: string) {
+  const match = /^> \[!IMPORTANT\]\r?\n((?:>[^\r\n]*(?:\r?\n|$))+)(?:\r?\n)?/.exec(value || "");
+  if (!match) return { alert: "", details: value || "" };
+  return {
+    alert: match[1].split(/\r?\n/).filter((line) => line.startsWith(">")).map((line) => line.replace(/^> ?/, "")).join("\n").trim(),
+    details: value.slice(match[0].length),
+  };
+}
+
+export function joinItineraryDetails(alert: string, details: string) {
+  const message = alert.trim();
+  return message ? `> [!IMPORTANT]\n${message.split(/\r?\n/).map((line) => `> ${line}`).join("\n")}\n\n${details.trim()}`.trimEnd() : details.trim();
+}
+export type ItineraryItemPriority = "low" | "normal" | "high";
+export type ItineraryLocationPrecision = "exact" | "approximate" | "unverified";
+
 export type ItineraryItem = {
   id: string;
   stopId: string;
@@ -28,9 +50,14 @@ export type ItineraryItem = {
   locationName: string;
   address: string;
   mapUrl: string;
+  locationPrecision: ItineraryLocationPrecision;
+  locationSource: string;
   externalUrl: string;
   details: string;
   status: ItineraryItemStatus;
+  durationMinutes: number | null;
+  travelMinutes: number | null;
+  priority: ItineraryItemPriority;
   position: number;
   updatedAt: string;
 };
@@ -107,9 +134,14 @@ export type ItineraryItemDraft = {
   locationName: string;
   address: string;
   mapUrl: string;
+  locationPrecision: ItineraryLocationPrecision;
+  locationSource: string;
   externalUrl: string;
   details: string;
   status: ItineraryItemStatus;
+  durationMinutes: number | null;
+  travelMinutes: number | null;
+  priority: ItineraryItemPriority;
   position?: number;
 };
 
@@ -183,6 +215,45 @@ export const itineraryStatusMeta: Record<
   done: { label: "Feito", tone: "done" },
 };
 
+export const itineraryPriorityMeta: Record<
+  ItineraryItemPriority,
+  { label: string; tone: string }
+> = {
+  low: { label: "Baixa", tone: "low" },
+  normal: { label: "Normal", tone: "normal" },
+  high: { label: "Alta", tone: "high" },
+};
+
+export const itineraryLocationPrecisionMeta: Record<
+  ItineraryLocationPrecision,
+  { label: string; description: string; tone: string }
+> = {
+  exact: {
+    label: "Local verificado",
+    description: "Endereço ou ponto conferido no mapa",
+    tone: "exact",
+  },
+  approximate: {
+    label: "Local aproximado",
+    description: "Referência útil, mas pode não ser a entrada exata",
+    tone: "approximate",
+  },
+  unverified: {
+    label: "Link não verificado",
+    description: "Ainda não conferi se o link aponta para o ponto correto",
+    tone: "unverified",
+  },
+};
+
+export function formatMinutes(minutes: number | null | undefined) {
+  if (!Number.isFinite(minutes) || !minutes || minutes < 0) return "";
+  const wholeMinutes = Math.round(minutes);
+  if (wholeMinutes < 60) return `${wholeMinutes} min`;
+  const hours = Math.floor(wholeMinutes / 60);
+  const remainder = wholeMinutes % 60;
+  return remainder ? `${hours}h${String(remainder).padStart(2, "0")}` : `${hours}h`;
+}
+
 export function inferItineraryCityName(lodgingTitle: string) {
   const inferred = lodgingTitle
     .trim()
@@ -244,8 +315,28 @@ export function validateItineraryItem(
   }
   if (draft.plannedTime && !parseTimeValue(draft.plannedTime)) return "O horário inicial é inválido.";
   if (draft.endsTime && !parseTimeValue(draft.endsTime)) return "O horário final é inválido.";
+  for (const [label, value] of [["A duração", draft.durationMinutes], ["O deslocamento", draft.travelMinutes]] as const) {
+    if (value != null && (!Number.isInteger(value) || value < 0)) return `${label} estimado é inválido.`;
+  }
+  if (draft.durationMinutes != null && (draft.durationMinutes < 5 || draft.durationMinutes > 1440)) {
+    return "A duração deve ficar entre 5 minutos e 24 horas.";
+  }
+  if (draft.travelMinutes != null && draft.travelMinutes > 720) {
+    return "O deslocamento deve ficar entre 0 e 12 horas.";
+  }
+  if (!(Object.keys(itineraryPriorityMeta) as ItineraryItemPriority[]).includes(draft.priority || "normal")) {
+    return "A prioridade da atividade é inválida.";
+  }
   if (draft.locationName.trim().length > 160) return "O nome do local deve ter no máximo 160 caracteres.";
   if (draft.address.trim().length > 500) return "O endereço deve ter no máximo 500 caracteres.";
+  const locationPrecision = draft.locationPrecision || "unverified";
+  if ((draft.locationSource || "").trim().length > 200) return "A fonte da localização deve ter no máximo 200 caracteres.";
+  if (!(Object.keys(itineraryLocationPrecisionMeta) as ItineraryLocationPrecision[]).includes(locationPrecision)) {
+    return "A precisão da localização é inválida.";
+  }
+  if (locationPrecision === "exact" && !draft.mapUrl.trim()) {
+    return "Informe o link do mapa para marcar a localização como verificada.";
+  }
   if (draft.details.trim().length > 4000) return "Os detalhes devem ter no máximo 4.000 caracteres.";
   const mapError = validateExternalUrl(draft.mapUrl);
   if (mapError) return `Localização: ${mapError}`;
@@ -314,6 +405,19 @@ export type StopScheduleDay<T extends Pick<ItineraryItem, "plannedOn">> = {
   items: T[];
 };
 
+export type TripScheduleEntry = {
+  item: ItineraryItem;
+  stop: ItineraryStop;
+};
+
+export type TripScheduleDay = {
+  dateOnly: string;
+  entries: TripScheduleEntry[];
+};
+
+export type ItineraryAgendaCategory = "all" | ItineraryItemCategory;
+export type ItineraryAgendaOrder = "asc" | "desc";
+
 export type LodgingDayRole = "check-in" | "check-out" | "both";
 
 export function lodgingDayRole(
@@ -351,12 +455,12 @@ function itemScheduleDates(
 
 export function groupStopSchedule<
   T extends Pick<ItineraryItem, "id" | "title" | "plannedOn" | "plannedTime" | "position"> &
-    Partial<Pick<ItineraryItem, "endsOn" | "endsTime" | "category">>,
+    Partial<Pick<ItineraryItem, "endsOn" | "endsTime" | "category" | "status">>,
 >(stop: Pick<ItineraryStop, "startsOn" | "endsOn"> & { items: T[] }) {
   const itemsByDay = new Map<string, T[]>();
   const undated: T[] = [];
   for (const item of [...stop.items].sort(compareItineraryItems)) {
-    if (!item.plannedOn) {
+    if (isItineraryOption(item)) {
       undated.push(item);
       continue;
     }
@@ -403,8 +507,198 @@ export function groupStopSchedule<
   return { days, undated };
 }
 
-export function stopItemCounts(items: Pick<ItineraryItem, "plannedOn">[]) {
-  const scheduled = items.filter((item) => Boolean(item.plannedOn)).length;
+/**
+ * Flatten all city schedules into one chronological agenda for a trip.
+ * Lodging still appears on its check-in and check-out dates, while undated
+ * ideas remain separate so they cannot be mistaken for confirmed plans.
+ */
+export function groupTripSchedule(
+  stops: readonly ItineraryStop[],
+  tripStartsOn?: string,
+  tripEndsOn?: string,
+) {
+  const entriesByDate = new Map<string, TripScheduleEntry[]>();
+  const undated: TripScheduleEntry[] = [];
+
+  for (const stop of [...stops].sort(compareItineraryStops)) {
+    const schedule = groupStopSchedule(stop);
+    for (const day of schedule.days) {
+      const bucket = entriesByDate.get(day.dateOnly) || [];
+      bucket.push(...day.items.map((item) => ({ item, stop })));
+      entriesByDate.set(day.dateOnly, bucket);
+    }
+    undated.push(...schedule.undated.map((item) => ({ item, stop })));
+  }
+
+  const compareEntries = (left: TripScheduleEntry, right: TripScheduleEntry, dateOnly: string) => {
+    const leftTime = itemTimeOnDate(left.item, dateOnly) || "99:99";
+    const rightTime = itemTimeOnDate(right.item, dateOnly) || "99:99";
+    return leftTime.localeCompare(rightTime)
+      || compareItineraryStops(left.stop, right.stop)
+      || compareItineraryItems(left.item, right.item);
+  };
+
+  const dates = tripStartsOn && tripEndsOn
+    ? eachDateOnly(tripStartsOn, tripEndsOn)
+    : [...entriesByDate.keys()];
+  const days = dates.map((dateOnly) => ({
+    dateOnly,
+    entries: (entriesByDate.get(dateOnly) || []).sort((left, right) => compareEntries(left, right, dateOnly)),
+  }));
+
+  for (const [dateOnly, entries] of entriesByDate) {
+    if (!days.some((day) => day.dateOnly === dateOnly)) {
+      days.push({
+        dateOnly,
+        entries: entries.sort((left, right) => compareEntries(left, right, dateOnly)),
+      });
+    }
+  }
+  days.sort((left, right) => left.dateOnly.localeCompare(right.dateOnly));
+  undated.sort((left, right) => compareItineraryStops(left.stop, right.stop) || compareItineraryItems(left.item, right.item));
+  return { days, undated };
+}
+
+/** Apply the agenda's presentation filters without mutating the loaded schedule. */
+export function filterTripSchedule(
+  schedule: { days: TripScheduleDay[]; undated: TripScheduleEntry[] },
+  category: ItineraryAgendaCategory = "all",
+  dateOnly = "",
+  order: ItineraryAgendaOrder = "asc",
+) {
+  const direction = order === "desc" ? -1 : 1;
+  const compareEntryTieBreakers = (left: TripScheduleEntry, right: TripScheduleEntry) =>
+    left.stop.position - right.stop.position
+    || left.stop.cityName.localeCompare(right.stop.cityName, "pt-BR")
+    || left.item.position - right.item.position
+    || left.item.title.localeCompare(right.item.title, "pt-BR")
+    || left.stop.id.localeCompare(right.stop.id)
+    || left.item.id.localeCompare(right.item.id);
+  const days = schedule.days
+    .filter((day) => !dateOnly || day.dateOnly === dateOnly)
+    .map((day) => ({
+      ...day,
+      entries: day.entries
+        .filter(({ item }) => category === "all" || item.category === category)
+        .slice()
+        .sort((left, right) => {
+          const leftTime = timeToMinutes(itemTimeOnDate(left.item, day.dateOnly));
+          const rightTime = timeToMinutes(itemTimeOnDate(right.item, day.dateOnly));
+
+          // Reverse the clock order, but keep activities without a usable time
+          // at the end in either direction. Tie-breakers stay ascending so the
+          // result does not jitter when the user switches between directions.
+          if (leftTime === null || rightTime === null) {
+            if (leftTime !== rightTime) return leftTime === null ? 1 : -1;
+            return compareEntryTieBreakers(left, right);
+          }
+          return direction * (leftTime - rightTime) || compareEntryTieBreakers(left, right);
+        }),
+    }));
+  const filteredUndated = schedule.undated.filter(({ item, stop }) =>
+    (category === "all" || item.category === category)
+    && (!dateOnly || (item.plannedOn
+      ? item.plannedOn === dateOnly
+      : stop.startsOn <= dateOnly && stop.endsOn >= dateOnly)),
+  );
+  return {
+    days: order === "desc" ? days.reverse() : days,
+    undated: filteredUndated,
+  };
+}
+
+export type ItineraryScheduleWarning = {
+  kind: "overlap" | "travel";
+  itemIds: string[];
+  message: string;
+};
+
+function timeToMinutes(value: string) {
+  const parsed = parseTimeValue(value);
+  return parsed ? Number(parsed.hour) * 60 + Number(parsed.minute) : null;
+}
+
+/** Detect simple conflicts using only times and the optional estimates saved on each activity. */
+export function analyzeItineraryDay(
+  entries: readonly TripScheduleEntry[],
+  dateOnly: string,
+): ItineraryScheduleWarning[] {
+  const timed = entries
+    .map((entry) => ({
+      entry,
+      start: timeToMinutes(itemTimeOnDate(entry.item, dateOnly)),
+      duration: Number.isFinite(entry.item.durationMinutes) ? Math.max(0, entry.item.durationMinutes || 0) : 0,
+    }))
+    .filter((value): value is { entry: TripScheduleEntry; start: number; duration: number } => value.start !== null)
+    .sort((left, right) => left.start - right.start
+      || left.entry.item.position - right.entry.item.position
+      || left.entry.item.title.localeCompare(right.entry.item.title, "pt-BR")
+      || left.entry.stop.id.localeCompare(right.entry.stop.id)
+      || left.entry.item.id.localeCompare(right.entry.item.id));
+  const warnings: ItineraryScheduleWarning[] = [];
+  const overlappingIndexes = new Set<number>();
+
+  // Compare all pairs rather than only adjacent starts. A long activity can
+  // contain several shorter ones, and each real pairwise conflict matters.
+  for (let leftIndex = 0; leftIndex < timed.length; leftIndex += 1) {
+    const left = timed[leftIndex];
+    if (!left.duration) continue;
+    const leftEnd = left.start + left.duration;
+    for (let rightIndex = leftIndex + 1; rightIndex < timed.length; rightIndex += 1) {
+      const right = timed[rightIndex];
+      if (right.start >= leftEnd) break;
+      if (!right.duration) continue;
+      const rightEnd = right.start + right.duration;
+      if (left.start >= rightEnd) continue;
+
+      overlappingIndexes.add(leftIndex);
+      overlappingIndexes.add(rightIndex);
+      warnings.push({
+        kind: "overlap",
+        itemIds: [left.entry.item.id, right.entry.item.id],
+        message: `Sobreposição entre “${left.entry.item.title}” e “${right.entry.item.title}”.`,
+      });
+    }
+  }
+
+  // For each unconflicted activity, use the completed activity with the latest
+  // end time as its travel origin. The immediately preceding start may be a
+  // short nested activity, while a longer activity finished much more recently.
+  // A conflicted current activity is already explained by overlap warnings, so
+  // do not add a speculative travel warning to it.
+  for (let currentIndex = 0; currentIndex < timed.length; currentIndex += 1) {
+    if (overlappingIndexes.has(currentIndex)) continue;
+    const current = timed[currentIndex];
+    const travel = current.entry.item.travelMinutes || 0;
+    if (travel <= 0) continue;
+
+    let previous: (typeof timed)[number] | null = null;
+    let previousEnd = Number.NEGATIVE_INFINITY;
+    for (let previousIndex = 0; previousIndex < currentIndex; previousIndex += 1) {
+      const candidate = timed[previousIndex];
+      if (!candidate.duration) continue;
+      const candidateEnd = candidate.start + candidate.duration;
+      if (candidateEnd <= current.start && candidateEnd >= previousEnd) {
+        // On equal end times, later stable chronological/tie-break order wins.
+        previous = candidate;
+        previousEnd = candidateEnd;
+      }
+    }
+
+    if (previous && previousEnd + travel > current.start) {
+      warnings.push({
+        kind: "travel",
+        itemIds: [previous.entry.item.id, current.entry.item.id],
+        message: `Pouco tempo para o deslocamento até “${current.entry.item.title}”.`,
+      });
+    }
+  }
+
+  return warnings;
+}
+
+export function stopItemCounts(items: (Pick<ItineraryItem, "plannedOn"> & Partial<Pick<ItineraryItem, "status">>)[]) {
+  const scheduled = items.filter((item) => !isItineraryOption(item)).length;
   const ideas = items.length - scheduled;
   return { scheduled, ideas };
 }

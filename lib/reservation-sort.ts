@@ -11,7 +11,7 @@ type SortableReservation = {
   category?: string;
   startsOn: string;
   title: string;
-  valueCents: number;
+  valueCents: number | null;
 };
 
 const CATEGORY_PRIORITIES: Record<string, number> = {
@@ -71,7 +71,7 @@ function compareCategoryPriority(a: SortableReservation, b: SortableReservation)
   if (rankA !== rankB) {
     return rankA - rankB;
   }
-  return a.kind.localeCompare(b.kind, "pt-BR");
+  return (a.kind || "").localeCompare(b.kind || "", "pt-BR");
 }
 
 function compareDates(a: SortableReservation, b: SortableReservation, direction = 1) {
@@ -84,8 +84,16 @@ function compareDates(a: SortableReservation, b: SortableReservation, direction 
 function compareFallback(a: SortableReservation, b: SortableReservation) {
   return compareDates(a, b)
     || compareCategoryPriority(a, b)
-    || a.title.localeCompare(b.title, "pt-BR")
-    || a.id.localeCompare(b.id);
+    || (a.title || "").localeCompare(b.title || "", "pt-BR")
+    || (a.id || "").localeCompare(b.id || "");
+}
+
+function compareValues(a: number | null, b: number | null, direction: 1 | -1) {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  if (a === b) return 0;
+  return a > b ? direction : -direction;
 }
 
 export function sortReservations<T extends SortableReservation>(
@@ -100,10 +108,10 @@ export function sortReservations<T extends SortableReservation>(
       return compareCategoryPriority(a, b) || compareFallback(a, b);
     }
     if (sort === "value_desc") {
-      return b.valueCents - a.valueCents || compareFallback(a, b);
+      return compareValues(a.valueCents, b.valueCents, -1) || compareFallback(a, b);
     }
     if (sort === "value_asc") {
-      return a.valueCents - b.valueCents || compareFallback(a, b);
+      return compareValues(a.valueCents, b.valueCents, 1) || compareFallback(a, b);
     }
     return compareFallback(a, b);
   });

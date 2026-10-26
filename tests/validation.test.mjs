@@ -9,6 +9,7 @@ import {
 import {
   calculateMilesTotalCents,
   centsToInputValue,
+  formatMoneyCents,
   parseMoneyToCents,
 } from "../lib/money.ts";
 import { sortReservations } from "../lib/reservation-sort.ts";
@@ -36,14 +37,58 @@ test("rejects a trip whose arrival precedes departure", () => {
   );
 });
 
-test("rejects invalid and negative trip budgets", () => {
+test("rejects invalid and negative trip budgets and accepts absent budget", () => {
+  // Undefined and null with empty or omitted budgetRaw are valid (absent budget)
+  assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: "", budgetCents: undefined }),
+    null,
+  );
+  assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: "", budgetCents: null }),
+    null,
+  );
+  const { budgetRaw: _raw, budgetCents: _cents, ...tripWithoutBudget } = validTrip;
+  assert.equal(
+    validateTripInput(tripWithoutBudget),
+    null,
+  );
+  assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: undefined, budgetCents: undefined }),
+    null,
+  );
+  // Valid budget
+  assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: "1.000,00", budgetCents: 100000 }),
+    null,
+  );
+  // Invalid raw with null or undefined budgetCents
   assert.equal(
     validateTripInput({ ...validTrip, budgetRaw: "abc", budgetCents: null }),
     "Informe um orçamento válido.",
   );
   assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: "abc", budgetCents: undefined }),
+    "Informe um orçamento válido.",
+  );
+  // Negative
+  assert.equal(
     validateTripInput({ ...validTrip, budgetRaw: "-1", budgetCents: -100 }),
     "O orçamento não pode ser negativo.",
+  );
+  // Unsafe integer
+  assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: "90071992547409,92", budgetCents: Number.MAX_SAFE_INTEGER + 1 }),
+    "Informe um orçamento válido.",
+  );
+  // Fractional
+  assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: "12.5", budgetCents: 12.5 }),
+    "Informe um orçamento válido.",
+  );
+  // Safe integer boundary
+  assert.equal(
+    validateTripInput({ ...validTrip, budgetRaw: "90071992547409,91", budgetCents: Number.MAX_SAFE_INTEGER }),
+    null,
   );
 });
 
@@ -95,6 +140,29 @@ test("validates booking periods and payment values", () => {
   );
 });
 
+test("validates supplier, confirmation and reservation notes", () => {
+  assert.equal(validateBookingInput({
+    ...validBooking,
+    externalUrl: "https://booking.example/reservation/123",
+    externalUrlLabel: "Booking.com",
+    confirmationCode: "ABC123",
+    cancellationPolicy: "Reembolso integral até 30/10.",
+    notes: "Check-in após 15h.",
+  }), null);
+  assert.equal(
+    validateBookingInput({ ...validBooking, confirmationCode: "x".repeat(121) }),
+    "O código de confirmação deve ter no máximo 120 caracteres.",
+  );
+  assert.equal(
+    validateBookingInput({ ...validBooking, cancellationPolicy: "x".repeat(1001) }),
+    "A política de cancelamento deve ter no máximo 1.000 caracteres.",
+  );
+  assert.equal(
+    validateBookingInput({ ...validBooking, notes: "x".repeat(2001) }),
+    "As observações da reserva devem ter no máximo 2.000 caracteres.",
+  );
+});
+
 test("validates miles and attachments", () => {
   const milesBooking = {
     ...validBooking,
@@ -123,6 +191,125 @@ test("validates miles and attachments", () => {
       attachment: { size: 10 * 1024 * 1024 + 1, type: "application/pdf" },
     }),
     "O comprovante deve ter no máximo 10 MB.",
+  );
+});
+
+test("validates canonical 160.000 miles formula and refund bounds against known total", () => {
+  const canonicalMilesBooking = {
+    ...validBooking,
+    paymentKind: "miles",
+    cashRaw: "",
+    cashAmountCents: null,
+    milesAmount: 160000,
+    mileCostRaw: "12,50",
+    mileThousandCostCents: 1250,
+    feesRaw: "600,00",
+    feesCents: 60000,
+    costStatus: "known",
+  };
+  // 160.000 miles * R$ 12,50 / 1000 + R$ 600 = R$ 2.600
+  assert.equal(validateBookingInput(canonicalMilesBooking), null);
+
+  // Exact limit of 100% refund (2600,00) is accepted
+  assert.equal(
+    validateBookingInput({
+      ...canonicalMilesBooking,
+      refundedRaw: "2600,00",
+      refundedAmountCents: 260000,
+    }),
+    null,
+  );
+  // Exceeding known total by 1 cent is rejected
+  assert.equal(
+    validateBookingInput({
+      ...canonicalMilesBooking,
+      refundedRaw: "2600,01",
+      refundedAmountCents: 260001,
+    }),
+    "O reembolso não pode ser maior que o desembolso ou custo informado.",
+  );
+  // Negative refund is rejected
+  assert.equal(
+    validateBookingInput({
+      ...canonicalMilesBooking,
+      refundedRaw: "-0,01",
+      refundedAmountCents: -1,
+    }),
+    "O reembolso não pode ser negativo.",
+  );
+  // Disbursed amount overrides calculated total as refund limit
+  assert.equal(
+    validateBookingInput({
+      ...canonicalMilesBooking,
+      disbursedRaw: "600,00",
+      disbursedAmountCents: 60000,
+      refundedRaw: "600,00",
+      refundedAmountCents: 60000,
+    }),
+    null,
+  );
+  assert.equal(
+    validateBookingInput({
+      ...canonicalMilesBooking,
+      disbursedRaw: "600,00",
+      disbursedAmountCents: 60000,
+      refundedRaw: "600,01",
+      refundedAmountCents: 60001,
+    }),
+    "O reembolso não pode ser maior que o desembolso ou custo informado.",
+  );
+});
+
+test("enforces Number.MAX_SAFE_INTEGER bounds and detects overflow when summing valid booking components", () => {
+  // Exact safe integer limit with zero fees is accepted
+  assert.equal(
+    validateBookingInput({
+      ...validBooking,
+      cashRaw: "90071992547409,91",
+      cashAmountCents: Number.MAX_SAFE_INTEGER,
+      feesCents: 0,
+    }),
+    null,
+  );
+  // Unsafe integer cash value is rejected
+  assert.equal(
+    validateBookingInput({
+      ...validBooking,
+      cashRaw: "90071992547409,92",
+      cashAmountCents: Number.MAX_SAFE_INTEGER + 1,
+    }),
+    "O valor da reserva é muito alto.",
+  );
+  // Unsafe integer fees amount is rejected
+  assert.equal(
+    validateBookingInput({
+      ...validBooking,
+      feesRaw: "90071992547409,92",
+      feesCents: Number.MAX_SAFE_INTEGER + 1,
+    }),
+    "O valor das taxas é muito alto.",
+  );
+  // Overflow when summing two individually valid safe integer components (cash + fees)
+  assert.equal(
+    validateBookingInput({
+      ...validBooking,
+      cashAmountCents: Number.MAX_SAFE_INTEGER - 50,
+      cashRaw: "90071992547409,41",
+      feesCents: 51,
+      feesRaw: "0,51",
+    }),
+    "O custo total da reserva é muito alto ou inválido.",
+  );
+  // Boundary sum of valid components reaching exactly Number.MAX_SAFE_INTEGER is accepted
+  assert.equal(
+    validateBookingInput({
+      ...validBooking,
+      cashAmountCents: Number.MAX_SAFE_INTEGER - 50,
+      cashRaw: "90071992547409,41",
+      feesCents: 50,
+      feesRaw: "0,50",
+    }),
+    null,
   );
 });
 
@@ -157,6 +344,44 @@ test("turns database diagnostics into actionable messages", () => {
     explainAppError({ code: "23505", message: "duplicate key itinerary_items_one_source_booking" }, "Falha"),
     "Essa hospedagem já foi importada para o roteiro.",
   );
+  assert.match(
+    explainAppError({ code: "PGRST202", message: "Could not find the function transition_booking_attachment in the schema cache" }),
+    /202609200002_attachment_lifecycle\.sql/,
+  );
+  assert.equal(
+    explainAppError({ code: "PGRST116" }, "Falha"),
+    "Este registro foi alterado em outra sessão e o salvamento não foi confirmado. Preserve seu rascunho, recarregue a página para comparar antes de tentar de novo.",
+  );
+});
+
+test("explains PGRST116 concurrency conflict with actionable guidance to preserve draft and reload", () => {
+  const expectedMessage =
+    "Este registro foi alterado em outra sessão e o salvamento não foi confirmado. Preserve seu rascunho, recarregue a página para comparar antes de tentar de novo.";
+
+  assert.equal(
+    explainAppError({
+      code: "PGRST116",
+      message: "JSON object requested, multiple (or no) rows returned",
+      details: "The result contains 0 rows",
+    }),
+    expectedMessage,
+  );
+
+  const errorInstance = new Error("The result contains 0 rows");
+  errorInstance.code = "PGRST116";
+  assert.equal(explainAppError(errorInstance), expectedMessage);
+
+  assert.equal(
+    explainAppError(new Error("PGRST116: JSON object requested, multiple (or no) rows returned")),
+    expectedMessage,
+  );
+
+  const message = explainAppError({ code: "PGRST116" });
+  assert.match(message, /salvamento não foi confirmado/i);
+  assert.match(message, /preserve seu rascunho/i);
+  assert.match(message, /recarregue/i);
+  assert.match(message, /comparar/i);
+  assert.match(message, /tentar de novo/i);
 });
 
 test("parses Brazilian and international decimal money inputs", () => {
@@ -173,6 +398,34 @@ test("parses Brazilian and international decimal money inputs", () => {
 test("calculates the cash equivalent of miles plus fees", () => {
   assert.equal(calculateMilesTotalCents(160000, 1250, 60000), 260000);
   assert.equal(centsToInputValue(1250), "12,50");
+});
+
+test("formats the full safe-integer cent range without losing cents", () => {
+  assert.equal(centsToInputValue(Number.MAX_SAFE_INTEGER), "90.071.992.547.409,91");
+  assert.match(
+    formatMoneyCents(Number.MAX_SAFE_INTEGER),
+    /90\.071\.992\.547\.409,91$/,
+  );
+  assert.equal(centsToInputValue(-1), "-0,01");
+  assert.match(formatMoneyCents(-1), /-R\$\s?0,01/);
+  assert.equal(centsToInputValue(Number.MAX_SAFE_INTEGER + 1), "");
+  assert.equal(formatMoneyCents(Number.MAX_SAFE_INTEGER + 1), "—");
+});
+
+test("rounds fractional mile costs exactly and rejects unsafe totals", () => {
+  assert.equal(calculateMilesTotalCents(1, 500), 1, "half a cent rounds up");
+  assert.equal(calculateMilesTotalCents(1, 499), 0, "strictly below half a cent rounds down");
+  assert.equal(calculateMilesTotalCents(1499, 1000), 1499);
+  assert.equal(calculateMilesTotalCents(1500, 1000), 1500);
+  assert.equal(calculateMilesTotalCents(Number.MAX_SAFE_INTEGER, 1000), Number.MAX_SAFE_INTEGER);
+  assert.equal(calculateMilesTotalCents(Number.MAX_SAFE_INTEGER, 1000, 1), null);
+  // Overflow when summing two individually valid safe integer components (miles cost + fees)
+  assert.equal(calculateMilesTotalCents(1000, Number.MAX_SAFE_INTEGER - 100, 101), null, "overflow summing valid miles cost and fees");
+  assert.equal(calculateMilesTotalCents(1000, Number.MAX_SAFE_INTEGER - 100, 100), Number.MAX_SAFE_INTEGER, "exact MAX_SAFE_INTEGER limit for miles plus fees");
+  // Overflow when multiplying valid whole thousands
+  assert.equal(calculateMilesTotalCents(2000, Number.MAX_SAFE_INTEGER - 10, 0), null, "overflow multiplying valid whole thousands");
+  assert.equal(calculateMilesTotalCents(1.5, 1000), null);
+  assert.equal(calculateMilesTotalCents(1, null), null);
 });
 
 const reservations = [

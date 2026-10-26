@@ -277,3 +277,182 @@ export async function compressShoppingImage(file: File, legibilityMode = false) 
     bitmap.close();
   }
 }
+
+export type ShoppingCurrencyTotals = {
+  currency: ShoppingCurrency;
+  plannedCents: number | null;
+  purchasedCents: number | null;
+  actualPurchasedCents: number | null;
+  pendingCents: number | null;
+  itemCount: number;
+  plannedCount: number;
+  purchasedCount: number;
+  pendingCount: number;
+  missingPlannedCount: number;
+  missingPurchasedCount: number;
+  hasOverflow: boolean;
+};
+
+export type ShoppingTotalsSummary = {
+  BRL: ShoppingCurrencyTotals;
+  USD: ShoppingCurrencyTotals;
+  hasOverflow: boolean;
+};
+
+export type ShoppingItemCostInput = {
+  currency?: string | null;
+  status?: ShoppingStatus | string | null;
+  targetPriceCents?: number | null;
+  actualPriceCents?: number | null;
+};
+
+function flattenShoppingItems(
+  input: Iterable<ShoppingItemCostInput | ShoppingList> | Array<ShoppingItemCostInput | ShoppingList>,
+): ShoppingItemCostInput[] {
+  const items: ShoppingItemCostInput[] = [];
+  for (const entry of input) {
+    if (entry && typeof entry === "object" && "items" in entry && Array.isArray((entry as ShoppingList).items)) {
+      items.push(...(entry as ShoppingList).items);
+    } else if (entry) {
+      items.push(entry as ShoppingItemCostInput);
+    }
+  }
+  return items;
+}
+
+function emptyCurrencyTotals(currency: ShoppingCurrency): ShoppingCurrencyTotals {
+  return {
+    currency,
+    plannedCents: 0,
+    purchasedCents: 0,
+    actualPurchasedCents: 0,
+    pendingCents: 0,
+    itemCount: 0,
+    plannedCount: 0,
+    purchasedCount: 0,
+    pendingCount: 0,
+    missingPlannedCount: 0,
+    missingPurchasedCount: 0,
+    hasOverflow: false,
+  };
+}
+
+/**
+ * Calculates planned and purchased shopping totals strictly segregated between
+ * BRL and USD. Currencies are never converted or summed together.
+ * Detects missing costs and overflow safely without converting unknown values to zero.
+ */
+export function calculateShoppingTotals(
+  itemsOrLists: Iterable<ShoppingItemCostInput | ShoppingList> | Array<ShoppingItemCostInput | ShoppingList>,
+): ShoppingTotalsSummary;
+export function calculateShoppingTotals(
+  itemsOrLists: Iterable<ShoppingItemCostInput | ShoppingList> | Array<ShoppingItemCostInput | ShoppingList>,
+  currency: ShoppingCurrency,
+): ShoppingCurrencyTotals;
+export function calculateShoppingTotals(
+  itemsOrLists: Iterable<ShoppingItemCostInput | ShoppingList> | Array<ShoppingItemCostInput | ShoppingList>,
+  targetCurrency?: ShoppingCurrency,
+): ShoppingTotalsSummary | ShoppingCurrencyTotals {
+  const items = flattenShoppingItems(itemsOrLists);
+  const summary: ShoppingTotalsSummary = {
+    BRL: emptyCurrencyTotals("BRL"),
+    USD: emptyCurrencyTotals("USD"),
+    hasOverflow: false,
+  };
+
+  for (const item of items) {
+    const currency = coerceShoppingCurrency(item.currency);
+    const totals = summary[currency];
+    const status = item.status || "idea";
+
+    // Discarded/skipped items do not participate in planned or purchased totals
+    if (status === "skipped") continue;
+
+    totals.itemCount += 1;
+
+    // Planned cost calculation
+    if (item.targetPriceCents === null || item.targetPriceCents === undefined) {
+      totals.missingPlannedCount += 1;
+    } else if (typeof item.targetPriceCents !== "number" || !Number.isSafeInteger(item.targetPriceCents) || item.targetPriceCents < 0) {
+      totals.hasOverflow = true;
+      totals.plannedCents = null;
+    } else {
+      totals.plannedCount += 1;
+      if (totals.plannedCents !== null) {
+        if (totals.plannedCents > Number.MAX_SAFE_INTEGER - item.targetPriceCents) {
+          totals.hasOverflow = true;
+          totals.plannedCents = null;
+        } else {
+          totals.plannedCents += item.targetPriceCents;
+        }
+      }
+    }
+
+    // Purchased cost calculation
+    if (status === "purchased") {
+      const hasActual = item.actualPriceCents !== null && item.actualPriceCents !== undefined;
+      const hasTarget = item.targetPriceCents !== null && item.targetPriceCents !== undefined;
+
+      if (!hasActual && !hasTarget) {
+        totals.missingPurchasedCount += 1;
+      } else {
+        totals.purchasedCount += 1;
+      }
+
+      // Strictly actual price paid
+      if (hasActual) {
+        if (typeof item.actualPriceCents !== "number" || !Number.isSafeInteger(item.actualPriceCents) || item.actualPriceCents < 0) {
+          totals.hasOverflow = true;
+          totals.actualPurchasedCents = null;
+        } else if (totals.actualPurchasedCents !== null) {
+          if (totals.actualPurchasedCents > Number.MAX_SAFE_INTEGER - item.actualPriceCents) {
+            totals.hasOverflow = true;
+            totals.actualPurchasedCents = null;
+          } else {
+            totals.actualPurchasedCents += item.actualPriceCents;
+          }
+        }
+      }
+
+      // Effective purchased price (actual price paid, fallback to target price if omitted)
+      const effectivePurchased = hasActual ? item.actualPriceCents : item.targetPriceCents;
+      if (effectivePurchased !== null && effectivePurchased !== undefined) {
+        if (typeof effectivePurchased !== "number" || !Number.isSafeInteger(effectivePurchased) || effectivePurchased < 0) {
+          totals.hasOverflow = true;
+          totals.purchasedCents = null;
+        } else if (totals.purchasedCents !== null) {
+          if (totals.purchasedCents > Number.MAX_SAFE_INTEGER - effectivePurchased) {
+            totals.hasOverflow = true;
+            totals.purchasedCents = null;
+          } else {
+            totals.purchasedCents += effectivePurchased;
+          }
+        }
+      }
+    } else {
+      // Pending (not yet purchased)
+      if (item.targetPriceCents !== null && item.targetPriceCents !== undefined) {
+        if (typeof item.targetPriceCents !== "number" || !Number.isSafeInteger(item.targetPriceCents) || item.targetPriceCents < 0) {
+          totals.hasOverflow = true;
+          totals.pendingCents = null;
+        } else if (totals.pendingCents !== null) {
+          if (totals.pendingCents > Number.MAX_SAFE_INTEGER - item.targetPriceCents) {
+            totals.hasOverflow = true;
+            totals.pendingCents = null;
+          } else {
+            totals.pendingCents += item.targetPriceCents;
+          }
+        }
+        totals.pendingCount += 1;
+      }
+    }
+  }
+
+  summary.hasOverflow = summary.BRL.hasOverflow || summary.USD.hasOverflow;
+  if (targetCurrency) {
+    return summary[targetCurrency];
+  }
+  return summary;
+}
+
+export const summarizeShoppingTotals = calculateShoppingTotals;

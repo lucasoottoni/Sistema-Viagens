@@ -41,7 +41,20 @@ export function formatMoneyCents(
   currency: string | null | undefined = "BRL",
 ) {
   if (cents === null || cents === undefined) return "—";
-  return moneyFormatter(normalizeShoppingCurrency(currency)).format(cents / 100);
+  if (!Number.isSafeInteger(cents)) return "—";
+
+  const absoluteCents = Math.abs(cents);
+  const wholeUnits = Math.floor(absoluteCents / 100);
+  const fractionalCents = absoluteCents % 100;
+  // Use a tiny negative amount for values between -1 and 0 so Intl keeps the
+  // currency's negative pattern; replace only its fraction with exact cents.
+  const valueToFormat = cents < 0 ? -(wholeUnits || 0.01) : wholeUnits;
+  return moneyFormatter(normalizeShoppingCurrency(currency))
+    .formatToParts(valueToFormat)
+    .map((part) => part.type === "fraction"
+      ? String(fractionalCents).padStart(2, "0")
+      : part.value)
+    .join("");
 }
 
 export function parseMoneyToCents(input: FormDataEntryValue | string | null) {
@@ -49,7 +62,7 @@ export function parseMoneyToCents(input: FormDataEntryValue | string | null) {
     .trim()
     .replace(/\s/g, "")
     .replace(/[^\d,.-]/g, "");
-  if (!raw || raw === "-") return null;
+  if (!raw || !/\d/.test(raw)) return null;
 
   const negative = raw.startsWith("-");
   const unsigned = raw.replace(/-/g, "");
@@ -81,16 +94,37 @@ export function calculateMilesTotalCents(
   mileThousandCostCents: number | null | undefined,
   feesCents = 0,
 ) {
-  const milesValue = milesAmount && mileThousandCostCents
-    ? Math.round((milesAmount / 1000) * mileThousandCostCents)
-    : 0;
-  return milesValue + (feesCents || 0);
+  const fees = feesCents ?? 0;
+  if (
+    !Number.isSafeInteger(milesAmount)
+    || !Number.isSafeInteger(mileThousandCostCents)
+    || !Number.isSafeInteger(fees)
+    || (milesAmount as number) < 0
+    || (mileThousandCostCents as number) < 0
+    || fees < 0
+  ) return null;
+
+  // Split whole thousands from the remainder so every multiplication stays
+  // inside the safe-integer range. Round a nonnegative half-cent up.
+  const miles = milesAmount as number;
+  const cost = mileThousandCostCents as number;
+  const safeLimitBeforeFees = Number.MAX_SAFE_INTEGER - fees;
+  const wholeThousands = Math.floor(miles / 1000);
+  if (cost > 0 && wholeThousands > Math.floor(safeLimitBeforeFees / cost)) return null;
+
+  const wholeCost = wholeThousands * cost;
+  const remainderCost = Math.round(((miles % 1000) * cost) / 1000);
+  if (remainderCost > safeLimitBeforeFees - wholeCost) return null;
+  return wholeCost + remainderCost + fees;
 }
 
 export function centsToInputValue(cents: number | null | undefined) {
   if (cents === null || cents === undefined) return "";
-  return (cents / 100).toLocaleString("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  if (!Number.isSafeInteger(cents)) return "";
+
+  const absoluteCents = Math.abs(cents);
+  const wholeUnits = Math.floor(absoluteCents / 100);
+  const fractionalCents = String(absoluteCents % 100).padStart(2, "0");
+  const sign = cents < 0 ? "-" : "";
+  return `${sign}${wholeUnits.toLocaleString("pt-BR")},${fractionalCents}`;
 }

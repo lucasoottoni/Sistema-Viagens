@@ -48,6 +48,10 @@ next-env.d.ts
 /outputs/
 /work/
 
+# encrypted operational backups (never commit private data)
+/backups/
+*.partiu-backup
+
 # supabase local link/cache metadata
 /supabase/.temp/
 
