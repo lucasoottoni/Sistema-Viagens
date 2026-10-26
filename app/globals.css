@@ -6446,6 +6446,121 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
   border-radius: 0 0 20px 20px;
 }
 
+/* Gaveta Retrátil de Lugares da Cidade (Accordion Inline - Primeiro Item da Cidade) */
+.itinerary-city-accordion {
+  border: 1px solid #d8e5df;
+  border-radius: 14px;
+  background: #fafcfb;
+  margin-bottom: 18px;
+  overflow: hidden;
+  transition: all 180ms ease;
+  box-shadow: 0 1px 3px rgba(24, 63, 54, 0.03);
+}
+
+.itinerary-city-accordion.is-expanded {
+  border-color: #cadcd2;
+  box-shadow: 0 3px 12px rgba(24, 63, 54, 0.06);
+}
+
+.itinerary-city-accordion-header {
+  padding: 12px 18px;
+  background: #f3f8f5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 140ms ease;
+}
+
+.itinerary-city-accordion-header:hover {
+  background: #eaf3ef;
+}
+
+.itinerary-city-accordion-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #173e34;
+}
+
+.itinerary-city-accordion-icon {
+  font-size: 15px;
+}
+
+.itinerary-city-accordion-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.itinerary-accordion-add-btn {
+  background: #ffffff;
+  border: 1px solid #cadcd2;
+  color: #173e34;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 5px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: 0 1px 2px rgba(24, 63, 54, 0.04);
+  transition: all 130ms ease;
+}
+
+.itinerary-accordion-add-btn:hover {
+  background: #e3eee8;
+  border-color: #b7cebf;
+  transform: translateY(-0.5px);
+}
+
+.itinerary-city-accordion-arrow {
+  font-size: 11px;
+  color: #235449;
+  font-weight: bold;
+  transition: transform 180ms ease;
+  padding: 2px 4px;
+}
+
+.itinerary-city-accordion-body {
+  padding: 18px 20px 22px;
+  border-top: 1px solid #e1ece6;
+  background: #ffffff;
+}
+
+.itinerary-accordion-collapse-bottom-btn {
+  margin-top: 18px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 18px;
+  background: #f4f8f6;
+  border: 1px dashed #cadcd2;
+  border-radius: 10px;
+  color: #235449;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.itinerary-accordion-collapse-bottom-btn:hover {
+  background: #e6f0eb;
+  border-color: #183f36;
+  color: #183f36;
+  transform: translateY(-1px);
+}
+
 /* Barra de Abas Segmentadas (Estilo Apple / Linear / Notion) */
 .itinerary-stop-nav-tabs {
   display: inline-flex;

@@ -40,6 +40,13 @@ function stopLocationLabel(stop: ItineraryStop) {
   return [stop.region, stop.country].filter(Boolean).join(", ");
 }
 
+/**
+ * Configuração do formato de visualização dos lugares salvos na cidade:
+ * - "tabs": Opção 1 (Recomendado) — Abas segmentadas no card da cidade (1 coluna uniforme sem desnível)
+ * - "accordion": Opção 3 — Gaveta retrátil expansível como 1º item da cidade, com cronograma abaixo
+ */
+export const STOP_PLACES_LAYOUT: "tabs" | "accordion" = "accordion";
+
 export function ItineraryView({
   trips,
   stops,
@@ -74,6 +81,7 @@ export function ItineraryView({
   const [optionsCity, setOptionsCity] = useState("");
   const [area, setArea] = useState<"schedule" | "options">("schedule");
   const [stopTab, setStopTab] = useState<Record<string, "schedule" | "options">>({});
+  const [stopAccordion, setStopAccordion] = useState<Record<string, boolean>>({});
   const [localAgendaMode, setLocalAgendaMode] = useState<"cities" | "days">("cities");
   const [localAgendaCategory, setLocalAgendaCategory] = useState<ItineraryAgendaCategory>("all");
   const [localAgendaDate, setLocalAgendaDate] = useState("");
@@ -347,7 +355,7 @@ export function ItineraryView({
                           <button type="button" className="secondary-button" onClick={() => openDialog({ kind: "stop", trip: activeTrip, stop })}>
                             Editar cidade
                           </button>
-                          {stopTab[stop.id] === "options" ? (
+                          {STOP_PLACES_LAYOUT === "tabs" && stopTab[stop.id] === "options" ? (
                             <button type="button" className="primary-button" onClick={() => openDialog({ kind: "item", trip: activeTrip, stop, defaultStatus: "idea" })}>
                               <span>＋</span> Guardar opção
                             </button>
@@ -363,60 +371,87 @@ export function ItineraryView({
                   {stop.notes && <p className="itinerary-stop-notes">{stop.notes}</p>}
 
                   <div className="itinerary-stop-body">
-                    <div className="itinerary-stop-nav-tabs" role="tablist" aria-label={`Visualização de ${stop.cityName}`}>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={stopTab[stop.id] !== "options"}
-                        className={`itinerary-stop-nav-tab ${stopTab[stop.id] !== "options" ? "active" : ""}`}
-                        onClick={() => setStopTab((prev) => ({ ...prev, [stop.id]: "schedule" }))}
-                      >
-                        <span aria-hidden="true">⏱️</span>
-                        <span>Cronograma do dia</span>
-                        <span className="itinerary-tab-badge">{scheduled}</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={stopTab[stop.id] === "options"}
-                        className={`itinerary-stop-nav-tab ${stopTab[stop.id] === "options" ? "active" : ""}`}
-                        onClick={() => setStopTab((prev) => ({ ...prev, [stop.id]: "options" }))}
-                      >
-                        <span aria-hidden="true">📍</span>
-                        <span>Lugares & Opções da cidade</span>
-                        <span className={`itinerary-tab-badge ${ideas === 0 ? "is-zero" : ""}`}>{ideas}</span>
-                      </button>
-                    </div>
+                    {STOP_PLACES_LAYOUT === "accordion" ? (
+                      /* Opção 3: Gaveta Retrátil como 1º item da cidade */
+                      <>
+                        <div className={`itinerary-city-accordion ${stopAccordion[stop.id] ? "is-expanded" : ""}`}>
+                          <div
+                            className="itinerary-city-accordion-header"
+                            role="button"
+                            tabIndex={0}
+                            aria-expanded={Boolean(stopAccordion[stop.id])}
+                            onClick={() => setStopAccordion((prev) => ({ ...prev, [stop.id]: !prev[stop.id] }))}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setStopAccordion((prev) => ({ ...prev, [stop.id]: !prev[stop.id] }));
+                              }
+                            }}
+                          >
+                            <div className="itinerary-city-accordion-title">
+                              <span className="itinerary-city-accordion-icon" aria-hidden="true">📍</span>
+                              <span>Lugares & Opções em {stop.cityName}</span>
+                              <span className={`itinerary-tab-badge ${ideas === 0 ? "is-zero" : ""}`}>{ideas}</span>
+                            </div>
+                            <div className="itinerary-city-accordion-actions">
+                              {stop.canEdit && (
+                                <button
+                                  type="button"
+                                  className="itinerary-accordion-add-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setStopAccordion((prev) => ({ ...prev, [stop.id]: true }));
+                                    openDialog({ kind: "item", trip: activeTrip, stop, defaultStatus: "idea" });
+                                  }}
+                                >
+                                  <span>＋</span> Guardar opção
+                                </button>
+                              )}
+                              <span className="itinerary-city-accordion-arrow" aria-hidden="true">
+                                {stopAccordion[stop.id] ? "▲" : "▼"}
+                              </span>
+                            </div>
+                          </div>
 
-                    {stopTab[stop.id] === "options" ? (
-                      <ItineraryStopOptionsPanel
-                        stop={stop}
-                        options={undated}
-                        onEdit={(item) => openDialog({ kind: "item", trip: activeTrip, stop, item })}
-                        onPlan={(item) => openDialog({
-                          kind: "item",
-                          trip: activeTrip,
-                          stop,
-                          item,
-                          defaultStatus: "planned",
-                          defaultPlannedOn: item.plannedOn || stop.startsOn,
-                        })}
-                        onAdd={(defaultCategory) => openDialog({
-                          kind: "item",
-                          trip: activeTrip,
-                          stop,
-                          defaultStatus: "idea",
-                          defaultCategory,
-                        })}
-                        onOpenFullOptions={() => {
-                          setOptionsCity(stop.id);
-                          setArea("options");
-                        }}
-                      />
-                    ) : (
-                      <div className="itinerary-days">
-                        {days.map((day) => {
-                          return (
+                          {stopAccordion[stop.id] && (
+                            <div className="itinerary-city-accordion-body">
+                              <ItineraryStopOptionsPanel
+                                stop={stop}
+                                options={undated}
+                                onEdit={(item) => openDialog({ kind: "item", trip: activeTrip, stop, item })}
+                                onPlan={(item) => openDialog({
+                                  kind: "item",
+                                  trip: activeTrip,
+                                  stop,
+                                  item,
+                                  defaultStatus: "planned",
+                                  defaultPlannedOn: item.plannedOn || stop.startsOn,
+                                })}
+                                onAdd={(defaultCategory) => openDialog({
+                                  kind: "item",
+                                  trip: activeTrip,
+                                  stop,
+                                  defaultStatus: "idea",
+                                  defaultCategory,
+                                })}
+                                onOpenFullOptions={() => {
+                                  setOptionsCity(stop.id);
+                                  setArea("options");
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="itinerary-accordion-collapse-bottom-btn"
+                                onClick={() => setStopAccordion((prev) => ({ ...prev, [stop.id]: false }))}
+                              >
+                                <span>▲</span> Recolher lista de lugares em {stop.cityName}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="itinerary-days">
+                          {days.map((day) => (
                             <section className="itinerary-day" key={day.dateOnly}>
                               <header className="itinerary-day-header">
                                 <span className="itinerary-day-dot" aria-hidden="true" />
@@ -461,18 +496,124 @@ export function ItineraryView({
                                 </div>
                               )}
                             </section>
-                          );
-                        })}
-                        {ideas > 0 && (
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      /* Opção 1 (Recomendado): Abas segmentadas no card da cidade */
+                      <>
+                        <div className="itinerary-stop-nav-tabs" role="tablist" aria-label={`Visualização de ${stop.cityName}`}>
                           <button
                             type="button"
-                            className="itinerary-options-shortcut"
+                            role="tab"
+                            aria-selected={stopTab[stop.id] !== "options"}
+                            className={`itinerary-stop-nav-tab ${stopTab[stop.id] !== "options" ? "active" : ""}`}
+                            onClick={() => setStopTab((prev) => ({ ...prev, [stop.id]: "schedule" }))}
+                          >
+                            <span aria-hidden="true">⏱️</span>
+                            <span>Cronograma do dia</span>
+                            <span className="itinerary-tab-badge">{scheduled}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={stopTab[stop.id] === "options"}
+                            className={`itinerary-stop-nav-tab ${stopTab[stop.id] === "options" ? "active" : ""}`}
                             onClick={() => setStopTab((prev) => ({ ...prev, [stop.id]: "options" }))}
                           >
-                            📍 Ver {ideas} {ideas === 1 ? "lugar salvo" : "lugares salvos"} em {stop.cityName} (restaurantes, mercados, etc.) →
+                            <span aria-hidden="true">📍</span>
+                            <span>Lugares & Opções da cidade</span>
+                            <span className={`itinerary-tab-badge ${ideas === 0 ? "is-zero" : ""}`}>{ideas}</span>
                           </button>
+                        </div>
+
+                        {stopTab[stop.id] === "options" ? (
+                          <ItineraryStopOptionsPanel
+                            stop={stop}
+                            options={undated}
+                            onEdit={(item) => openDialog({ kind: "item", trip: activeTrip, stop, item })}
+                            onPlan={(item) => openDialog({
+                              kind: "item",
+                              trip: activeTrip,
+                              stop,
+                              item,
+                              defaultStatus: "planned",
+                              defaultPlannedOn: item.plannedOn || stop.startsOn,
+                            })}
+                            onAdd={(defaultCategory) => openDialog({
+                              kind: "item",
+                              trip: activeTrip,
+                              stop,
+                              defaultStatus: "idea",
+                              defaultCategory,
+                            })}
+                            onOpenFullOptions={() => {
+                              setOptionsCity(stop.id);
+                              setArea("options");
+                            }}
+                          />
+                        ) : (
+                          <div className="itinerary-days">
+                            {days.map((day) => {
+                              return (
+                                <section className="itinerary-day" key={day.dateOnly}>
+                                  <header className="itinerary-day-header">
+                                    <span className="itinerary-day-dot" aria-hidden="true" />
+                                    <h4 className="itinerary-day-title">{formatItineraryDayLabel(day.dateOnly)}</h4>
+                                    <span className="itinerary-day-count">
+                                      {day.items.length === 0
+                                        ? "Livre"
+                                        : `${day.items.length} ${day.items.length === 1 ? "atividade" : "atividades"}`}
+                                    </span>
+                                    {stop.canEdit && (
+                                      <button
+                                        type="button"
+                                        className="itinerary-day-add"
+                                        onClick={() => openNewItem(day.dateOnly)}
+                                      >
+                                        + atividade
+                                      </button>
+                                    )}
+                                  </header>
+                                  {day.items.length ? (
+                                    <div className="itinerary-day-items">
+                                      {day.items.map((item) => (
+                                        <ItineraryItemCard
+                                          key={`${item.id}:${day.dateOnly}`}
+                                          item={item}
+                                          cityName={stop.cityName}
+                                          dateOnly={day.dateOnly}
+                                          canEdit={stop.canEdit}
+                                          onEdit={() => openDialog({ kind: "item", trip: activeTrip, stop, item })}
+                                          onMakeOption={() => openDialog({ kind: "item", trip: activeTrip, stop, item, defaultStatus: "idea" })}
+                                        />
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <div className="itinerary-day-empty">
+                                      <p>Nada planejado neste dia</p>
+                                      {stop.canEdit && (
+                                        <button type="button" onClick={() => openNewItem(day.dateOnly)}>
+                                          Adicionar atividade
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </section>
+                              );
+                            })}
+                            {ideas > 0 && (
+                              <button
+                                type="button"
+                                className="itinerary-options-shortcut"
+                                onClick={() => setStopTab((prev) => ({ ...prev, [stop.id]: "options" }))}
+                              >
+                                📍 Ver {ideas} {ideas === 1 ? "lugar salvo" : "lugares salvos"} em {stop.cityName} (restaurantes, mercados, etc.) →
+                              </button>
+                            )}
+                          </div>
                         )}
-                      </div>
+                      </>
                     )}
                   </div>
                 </div>
