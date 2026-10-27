@@ -4637,6 +4637,9 @@ button.financial-kpi-card:disabled {
 .itinerary-item-card.tone-activity { --item-bar: #4d5799; --item-bg: #e8e9f8; --item-fg: #48528f; --item-wash: rgba(77, 87, 153, 0.05); }
 .itinerary-item-card.tone-nightlife { --item-bar: #76518c; --item-bg: #f0e8f5; --item-fg: #6b4b80; --item-wash: rgba(118, 81, 140, 0.05); }
 .itinerary-item-card.tone-transport { --item-bar: #56625e; --item-bg: #e9eceb; --item-fg: #56625e; --item-wash: rgba(86, 98, 94, 0.045); }
+.itinerary-item-card.tone-fuel { --item-bar: #c25e00; --item-bg: #fff1e5; --item-fg: #b05400; --item-wash: rgba(194, 94, 0, 0.05); }
+.itinerary-item-card.tone-flight { --item-bar: #0369a1; --item-bg: #e0f2fe; --item-fg: #0284c7; --item-wash: rgba(3, 105, 161, 0.05); }
+.itinerary-item-card.tone-car { --item-bar: #475569; --item-bg: #f1f5f9; --item-fg: #334155; --item-wash: rgba(71, 85, 105, 0.045); }
 .itinerary-item-card.tone-other { --item-bar: #746f67; --item-bg: #efede8; --item-fg: #68635c; --item-wash: rgba(116, 111, 103, 0.045); }
 
 .itinerary-item-icon {

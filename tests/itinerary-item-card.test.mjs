@@ -123,6 +123,17 @@ test("normalizes legacy fixed-origin directions and hides unsafe map links", () 
   const invalid = renderCard({ mapUrl: "javascript:alert(1)" });
   assert.doesNotMatch(invalid, /href="javascript:/i);
   assert.doesNotMatch(invalid, />Ver no mapa ↗<\/a>/);
+
+  const fallbackWithLocation = renderCard({
+    mapUrl: "",
+    locationName: "H-E-B Supermarket",
+    address: "South Congress Ave, Austin",
+  }, { cityName: "Austin" });
+  assert.match(
+    fallbackWithLocation,
+    /href="https:\/\/www\.google\.com\/maps\/search\/\?api=1&amp;query=H-E-B\+Supermarket%2C\+South\+Congress\+Ave%2C\+Austin"/,
+  );
+  assert.match(fallbackWithLocation, />Ver no mapa ↗<\/a>/);
 });
 
 test("lodging appears as separate check-in and check-out events with their own times", () => {
@@ -174,4 +185,30 @@ test("important fuel alerts render independently from ordinary notes without exp
   assert.match(html, /Abastecimento obrigatório antes do parque/);
   assert.match(html, /Banheiro e lanches/);
   assert.doesNotMatch(html, /\[!IMPORTANT\]/);
+});
+
+test("renders semantic Fuel, Plane and Car icons and labels for travel and fuel stops", () => {
+  const fuelStop = renderCard({
+    category: "transport",
+    title: "Pilot Travel Center #1006 — Junction",
+    details: "Parada para abastecimento opcional e café.",
+  });
+  assert.match(fuelStop, /tone-fuel/);
+  assert.match(fuelStop, />Abastecimento<\/span>/);
+
+  const flight = renderCard({
+    category: "transport",
+    title: "Pouso no Aeroporto AUS",
+    details: "Voo United com chegada às 14h.",
+  });
+  assert.match(flight, /tone-flight/);
+  assert.match(flight, />Voo<\/span>/);
+
+  const roadCar = renderCard({
+    category: "transport",
+    title: "Retirada do carro na Avis",
+    details: "Toyota Camry para a estrada.",
+  });
+  assert.match(roadCar, /tone-car/);
+  assert.match(roadCar, />Carro \/ Estrada<\/span>/);
 });
