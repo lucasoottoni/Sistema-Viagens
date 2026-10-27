@@ -54,78 +54,85 @@ export function resolveItemSubtype(item: {
   address?: string | null;
   details?: string | null;
 }): { icon: LucideIcon; label: string; tone: string } | null {
-  const text = `${item.title || ""} ${item.locationName || ""} ${item.address || ""} ${item.details || ""}`.toLowerCase();
-
-  // Combustível / Abastecimento / Postos / Travel Stop / Travel Center
-  if (
-    item.category === "transport" ||
-    item.category === "other" ||
-    item.category === "supermarket"
-  ) {
-    if (
-      text.includes("fuel") ||
-      text.includes("abastec") ||
-      text.includes("posto") ||
-      text.includes("gas station") ||
-      text.includes("travel stop") ||
-      text.includes("travel center") ||
-      text.includes("buc-ee") ||
-      text.includes("pilot travel") ||
-      text.includes("love's") ||
-      text.includes("loves travel") ||
-      text.includes("maverik") ||
-      text.includes("tanque")
-    ) {
-      return {
-        icon: Fuel,
-        label: "Abastecimento",
-        tone: "fuel",
-      };
-    }
+  // Somente refinar quando a categoria for transporte ou outro
+  if (item.category !== "transport" && item.category !== "other") {
+    return null;
   }
 
-  // Deslocamento de voo / avião / aeroporto
-  if (item.category === "transport") {
-    if (
-      text.includes("voo") ||
-      text.includes("pouso") ||
-      text.includes("aeroporto") ||
-      text.includes("decolagem") ||
-      text.includes("united") ||
-      text.includes("flight") ||
-      text.includes("embarque")
-    ) {
-      return {
-        icon: Plane,
-        label: "Voo",
-        tone: "flight",
-      };
-    }
+  const title = (item.title || "").toLowerCase();
+  const location = (item.locationName || "").toLowerCase();
 
-    // Carro / Locadora / Rodovia / Estrada
-    if (
-      text.includes("carro") ||
-      text.includes("avis") ||
-      text.includes("hertz") ||
-      text.includes("locadora") ||
-      text.includes("estrada") ||
-      text.includes("rodovia") ||
-      text.includes("saída de") ||
-      text.includes("retorno") ||
-      text.includes("dirigir") ||
-      text.includes("km") ||
-      text.includes("us-") ||
-      text.includes("i-10") ||
-      text.includes("i-25") ||
-      text.includes("i-35") ||
-      text.includes("i-40")
-    ) {
-      return {
-        icon: Car,
-        label: "Carro / Estrada",
-        tone: "car",
-      };
-    }
+  // 1. Carro / Locadora (Avis, Hertz, retirada de carro)
+  if (
+    title.includes("avis") ||
+    title.includes("hertz") ||
+    title.includes("retirada do carro") ||
+    title.includes("locadora")
+  ) {
+    return {
+      icon: Car,
+      label: "Carro / Estrada",
+      tone: "car",
+    };
+  }
+
+  // 2. Voo / Aeroporto (Pouso, voo, decolagem, chegada de voo)
+  if (
+    title.includes("pouso") ||
+    title.includes("decolagem") ||
+    title.includes("embarque") ||
+    (title.includes("voo") && !title.includes("buc-ee")) ||
+    title.includes("chegada a santiago")
+  ) {
+    return {
+      icon: Plane,
+      label: "Voo",
+      tone: "flight",
+    };
+  }
+
+  // 3. Combustível / Postos / Abastecimento (prioridade para paradas dedicadas)
+  if (
+    (title.includes("fuel") ||
+      title.includes("travel stop") ||
+      title.includes("travel center") ||
+      title.includes("gas station") ||
+      title.includes("buc-ee") ||
+      title.includes("pilot travel") ||
+      title.includes("love's") ||
+      title.includes("loves") ||
+      title.includes("maverik") ||
+      title.includes("abastecimento") ||
+      title.includes("posto") ||
+      location.includes("travel stop") ||
+      location.includes("pilot travel") ||
+      location.includes("gas station")) &&
+    (!title.includes("→") || title.includes("abastec") || title.includes("fuel"))
+  ) {
+    return {
+      icon: Fuel,
+      label: "Abastecimento",
+      tone: "fuel",
+    };
+  }
+
+  // 4. Deslocamento rodoviário / Travessia de carro
+  if (
+    title.includes("→") ||
+    title.includes("saída de") ||
+    title.includes("retorno") ||
+    title.includes("deslocamento") ||
+    title.includes("estrada") ||
+    title.includes("rodovia") ||
+    title.includes("via ") ||
+    title.includes("rumo a") ||
+    title.includes("high road")
+  ) {
+    return {
+      icon: Car,
+      label: "Carro / Estrada",
+      tone: "car",
+    };
   }
 
   return null;
