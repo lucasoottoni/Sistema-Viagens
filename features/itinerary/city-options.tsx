@@ -257,6 +257,12 @@ export function ItineraryCityOptions({ entries, stops, onEdit, onPlan, onAdd, in
   const [category, setCategory] = useState("all");
   const [date, setDate] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+
+  const visibleStops = stops.filter((stop) => (!city || stop.id === city)
+    && (!date || stop.startsOn <= date && stop.endsOn >= date));
+  const entriesMatchingCityAndDate = entries.filter(({ item, stop }) => (!city || stop.id === city)
+    && (!date || (item.plannedOn ? item.plannedOn === date : stop.startsOn <= date && stop.endsOn >= date)));
+
   const tagsWithCounts = [...new Map(entries.flatMap(({ item }) => item.tags || []).map((tag) => [tag.id, tag])).values()]
     .map((tag) => ({
       ...tag,
@@ -267,10 +273,6 @@ export function ItineraryCityOptions({ entries, stops, onEdit, onPlan, onAdd, in
     .filter((tag) => tag.count > 0 || selectedTags.includes(tag.id))
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
-  const visibleStops = stops.filter((stop) => (!city || stop.id === city)
-    && (!date || stop.startsOn <= date && stop.endsOn >= date));
-  const entriesMatchingCityAndDate = entries.filter(({ item, stop }) => (!city || stop.id === city)
-    && (!date || (item.plannedOn ? item.plannedOn === date : stop.startsOn <= date && stop.endsOn >= date)));
   const filteredEntries = entriesMatchingCityAndDate.filter(({ item }) =>
     (category === "all" || item.category === category) && matchesItineraryTags((item.tags || []).map((tag) => tag.id), selectedTags),
   );
