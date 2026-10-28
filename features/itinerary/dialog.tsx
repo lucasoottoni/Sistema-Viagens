@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { LodgingImportForm, type LodgingImportRow } from "@/features/itinerary/import-form";
 import { itineraryCategoryIcons } from "@/features/itinerary/item-card";
+import { TagPicker } from "@/features/itinerary/tags";
 import { DateField } from "@/lib/date-field";
 import { SelectField } from "@/lib/select-field";
 import { TimeField } from "@/lib/time-field";
@@ -113,6 +114,8 @@ export function ItineraryDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [tagIds, setTagIds] = useState<string[]>(dialog.kind === "item" ? (dialog.item?.tags || []).map((tag) => tag.id) : []);
+  const [tagStatus, setTagStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const dialogRef = useRef<HTMLElement>(null);
   const dialogFocusKey = dialog.kind === "stop"
     ? `stop:${dialog.stop?.id || "new"}`
@@ -292,6 +295,7 @@ export function ItineraryDialog({
   async function submitItem(event: FormEvent) {
     event.preventDefault();
     if (dialog.kind !== "item") return;
+    if (tagStatus === "loading") { setError("Aguarde o carregamento das tags antes de salvar."); return; }
     if (status !== "idea" && !plannedOn) {
       setError("Escolha o dia para incluir esta atividade no roteiro ou guarde como opção.");
       return;
@@ -327,6 +331,8 @@ export function ItineraryDialog({
       travelMinutes: travelValue,
       priority,
       position: dialog.item?.position || 0,
+      tagIds: tagStatus === "ready" ? tagIds : undefined,
+      tagTripId: tagStatus === "ready" ? dialog.trip.id : undefined,
     };
     const validationError = validateItineraryItem(draft, dialog.stop);
     if (validationError) {
@@ -513,6 +519,7 @@ export function ItineraryDialog({
                   <span className="field-label">Nome</span>
                   <input className="field-control" value={title} onChange={(event) => setTitle(event.target.value)} placeholder={itineraryCategoryMeta[category].placeholder} maxLength={160} data-dialog-initial-focus required />
                 </label>
+                <TagPicker tripId={dialog.trip.id} userId={draftOwnerId} selected={tagIds} onChange={setTagIds} onReady={setTagStatus} />
                 <div className="form-grid">
                   <div className="field">
                     <span className="field-label">{category === "lodging" ? "Check-in (data)" : status === "idea" ? "Dia em que pode ir (opcional)" : "Data do roteiro"}</span>

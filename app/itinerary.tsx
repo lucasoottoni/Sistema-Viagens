@@ -5,6 +5,7 @@ import { ItineraryItemCard, itineraryCategoryIcons } from "@/features/itinerary/
 import { formatItineraryDayLabel, ItineraryDailyAgenda } from "@/features/itinerary/daily-agenda";
 import { LodgingImportForm, type LodgingImportRow } from "@/features/itinerary/import-form";
 import { ItineraryCityOptions, ItineraryStopOptionsPanel } from "@/features/itinerary/city-options";
+import { TagManager } from "@/features/itinerary/tags";
 import { TimeField } from "@/lib/time-field";
 import { daysBetween, formatShortDate } from "@/lib/dates";
 import { useSessionDraftValue } from "@/lib/session-form-draft";
@@ -62,6 +63,8 @@ export function ItineraryView({
   agendaOrder: controlledAgendaOrder,
   setAgendaOrder: setControlledAgendaOrder,
   openDialog,
+  tagUserId,
+  onTagsChanged,
 }: {
   trips: ItineraryTrip[];
   stops: ItineraryStop[];
@@ -77,6 +80,8 @@ export function ItineraryView({
   agendaOrder?: ItineraryAgendaOrder;
   setAgendaOrder?: (order: ItineraryAgendaOrder) => void;
   openDialog: (dialog: ItineraryDialogState) => void;
+  tagUserId?: string;
+  onTagsChanged?: (tripId: string) => Promise<void>;
 }) {
   const [optionsCity, setOptionsCity] = useState("");
   const [area, setArea] = useState<"schedule" | "options">("schedule");
@@ -261,9 +266,12 @@ export function ItineraryView({
         </article>
       ) : (
         <>
-          <div className="itinerary-area-switch" role="tablist" aria-label="Roteiro e opções">
-            <button type="button" role="tab" aria-selected={area === "schedule"} className={area === "schedule" ? "active" : ""} onClick={() => setArea("schedule")}>Roteiro <span>{scheduledItems}</span></button>
-            <button type="button" role="tab" aria-selected={area === "options"} className={area === "options" ? "active" : ""} onClick={() => { setOptionsCity(""); setArea("options"); }}>Opções da cidade <span>{totalItems - scheduledItems}</span></button>
+          <div className="itinerary-area-switch-bar">
+            <div className="itinerary-area-switch" role="tablist" aria-label="Roteiro e opções">
+              <button type="button" role="tab" aria-selected={area === "schedule"} className={area === "schedule" ? "active" : ""} onClick={() => setArea("schedule")}>Roteiro <span>{scheduledItems}</span></button>
+              <button type="button" role="tab" aria-selected={area === "options"} className={area === "options" ? "active" : ""} onClick={() => { setOptionsCity(""); setArea("options"); }}>Opções da cidade <span>{totalItems - scheduledItems}</span></button>
+            </div>
+            {tagUserId && onTagsChanged && <TagManager key={activeTrip.id} tripId={activeTrip.id} userId={tagUserId} canEdit={activeTrip.canEdit} stops={tripStops} onChanged={() => onTagsChanged(activeTrip.id)} />}
           </div>
           {area === "options" ? (
             <ItineraryCityOptions

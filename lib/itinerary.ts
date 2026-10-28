@@ -60,6 +60,7 @@ export type ItineraryItem = {
   priority: ItineraryItemPriority;
   position: number;
   updatedAt: string;
+  tags?: { id: string; name: string }[];
 };
 
 export type ItineraryStop = {
@@ -143,6 +144,8 @@ export type ItineraryItemDraft = {
   travelMinutes: number | null;
   priority: ItineraryItemPriority;
   position?: number;
+  tagIds?: string[];
+  tagTripId?: string;
 };
 
 export const itineraryCategoryMeta: Record<

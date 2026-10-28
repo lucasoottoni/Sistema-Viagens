@@ -12,6 +12,7 @@ import {
   ShoppingCart,
   Ticket,
   UtensilsCrossed,
+  Tag as TagIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -201,6 +202,16 @@ export function ItineraryItemCard({
         <span className={`itinerary-status ${option ? "idea" : status.tone}`}>{option ? "Opção" : status.label}</span>
       </div>
       {location ? <p className="itinerary-location">{location}</p> : null}
+      {item.tags?.length ? (
+        <div className="itinerary-item-tags" aria-label="Tags">
+          {item.tags.map((tag) => (
+            <span key={tag.id} className="itinerary-item-tag">
+              <TagIcon size={10} strokeWidth={2.2} aria-hidden="true" />
+              <span>{tag.name}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {(durationLabel || travelLabel || priorityLabel) ? (
         <div className="itinerary-item-planning-meta">
           {durationLabel ? <span>Duração {durationLabel}</span> : null}

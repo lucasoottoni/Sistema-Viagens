@@ -10,6 +10,8 @@ import {
   type TripScheduleEntry,
 } from "@/lib/itinerary";
 import { ItineraryItemCard, itineraryCategoryIcons } from "@/features/itinerary/item-card";
+import { TagFilter } from "@/features/itinerary/tags";
+import { matchesItineraryTags } from "@/lib/itinerary-tags";
 
 const CATEGORY_ORDER: ItineraryItemCategory[] = [
   "restaurant",
@@ -95,9 +97,18 @@ export function ItineraryStopOptionsPanel({
   onOpenFullOptions?: () => void;
 }) {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
-  const filteredOptions = selectedCategory === "all"
-    ? options
-    : options.filter((item) => item.category === selectedCategory);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const tagsWithCounts = [...new Map(options.flatMap((item) => item.tags || []).map((tag) => [tag.id, tag])).values()]
+    .map((tag) => ({
+      ...tag,
+      count: options.filter((item) =>
+        (selectedCategory === "all" || item.category === selectedCategory) && item.tags?.some((t) => t.id === tag.id),
+      ).length,
+    }))
+    .filter((tag) => tag.count > 0 || selectedTags.includes(tag.id))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const filteredOptions = options.filter((item) => (selectedCategory === "all" || item.category === selectedCategory)
+    && matchesItineraryTags((item.tags || []).map((tag) => tag.id), selectedTags));
   const defaultCategoryForAdd = selectedCategory !== "all"
     ? (selectedCategory as ItineraryItemCategory)
     : undefined;
@@ -192,6 +203,7 @@ export function ItineraryStopOptionsPanel({
         onSelectCategory={setSelectedCategory}
         ariaLabel={`Filtrar opções de ${stop.cityName} por categoria`}
       />
+      <TagFilter tags={tagsWithCounts} selected={selectedTags} onChange={setSelectedTags} />
 
       {filteredOptions.length > 0 ? (
         <div className="itinerary-options-list">
@@ -209,9 +221,9 @@ export function ItineraryStopOptionsPanel({
         </div>
       ) : (
         <div className="itinerary-places-empty">
-          <h5>Nenhum local na categoria &ldquo;{itineraryCategoryMeta[selectedCategory as ItineraryItemCategory]?.label || selectedCategory}&rdquo; em {stop.cityName}</h5>
+          <h5>Nenhum local corresponde aos filtros em {stop.cityName}</h5>
           <p>Você pode salvar um lugar agora nesta categoria ou ver todos os locais guardados.</p>
-          {stop.canEdit && (
+          {stop.canEdit && defaultCategoryForAdd && (
             <button
               type="button"
               className="itinerary-places-primary-btn"
@@ -223,7 +235,7 @@ export function ItineraryStopOptionsPanel({
           <button
             type="button"
             className="itinerary-places-reset-link"
-            onClick={() => setSelectedCategory("all")}
+            onClick={() => { setSelectedCategory("all"); setSelectedTags([]); }}
           >
             Ver todos os {options.length} {options.length === 1 ? "lugar" : "lugares"}
           </button>
@@ -244,13 +256,23 @@ export function ItineraryCityOptions({ entries, stops, onEdit, onPlan, onAdd, in
   const [city, setCity] = useState(initialCityId);
   const [category, setCategory] = useState("all");
   const [date, setDate] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const tagsWithCounts = [...new Map(entries.flatMap(({ item }) => item.tags || []).map((tag) => [tag.id, tag])).values()]
+    .map((tag) => ({
+      ...tag,
+      count: entriesMatchingCityAndDate.filter(({ item }) =>
+        (category === "all" || item.category === category) && item.tags?.some((t) => t.id === tag.id),
+      ).length,
+    }))
+    .filter((tag) => tag.count > 0 || selectedTags.includes(tag.id))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
   const visibleStops = stops.filter((stop) => (!city || stop.id === city)
     && (!date || stop.startsOn <= date && stop.endsOn >= date));
   const entriesMatchingCityAndDate = entries.filter(({ item, stop }) => (!city || stop.id === city)
     && (!date || (item.plannedOn ? item.plannedOn === date : stop.startsOn <= date && stop.endsOn >= date)));
   const filteredEntries = entriesMatchingCityAndDate.filter(({ item }) =>
-    category === "all" || item.category === category,
+    (category === "all" || item.category === category) && matchesItineraryTags((item.tags || []).map((tag) => tag.id), selectedTags),
   );
   const defaultCategoryForAdd = category !== "all"
     ? (category as ItineraryItemCategory)
@@ -278,8 +300,28 @@ export function ItineraryCityOptions({ entries, stops, onEdit, onPlan, onAdd, in
         </select></label>
         <label className="itinerary-agenda-filter"><span>Disponível no dia</span><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
       </div>
+      <TagFilter tags={tagsWithCounts} selected={selectedTags} onChange={setSelectedTags} />
+      {selectedTags.length > 0 && (
+        <div className="itinerary-tag-filter-summary">
+          <span>
+            🏷️ <strong>{filteredEntries.length}</strong> {filteredEntries.length === 1 ? "opção encontrada" : "opções encontradas"} com {selectedTags.length === 1 ? "a tag selecionada" : "as tags selecionadas"}
+            {new Set(filteredEntries.map(({ stop }) => stop.id)).size > 1 ? ` em ${new Set(filteredEntries.map(({ stop }) => stop.id)).size} cidades da viagem.` : "."}
+          </span>
+          {city && (
+            <button
+              type="button"
+              className="itinerary-tag-filter-expand-btn"
+              onClick={() => setCity("")}
+            >
+              Ver em todas as cidades da viagem →
+            </button>
+          )}
+        </div>
+      )}
+      {selectedTags.length > 0 && filteredEntries.length === 0 && <p className="itinerary-daily-empty">Nenhuma opção corresponde às tags e aos demais filtros selecionados.</p>}
       {visibleStops.map((stop) => {
         const items = filteredEntries.filter((entry) => entry.stop.id === stop.id).map((entry) => entry.item);
+        if (selectedTags.length && !items.length) return null;
         return (
           <section className="itinerary-options-city" key={stop.id}>
             <header className="itinerary-options-city-header"><div><h3>{stop.cityName}</h3><p>{formatShortDate(stop.startsOn)} → {formatShortDate(stop.endsOn)}</p></div>

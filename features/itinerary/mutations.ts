@@ -83,6 +83,18 @@ export async function saveItineraryItem(
     position: draft.position || 0,
   };
 
+  if (draft.tagIds !== undefined && draft.tagTripId) {
+    const { error } = await client.rpc("save_itinerary_item_with_tags", {
+      requested_trip_id: draft.tagTripId,
+      requested_item_id: itemId || null,
+      expected_updated_at: updatedAt || null,
+      item_data: payload,
+      requested_tag_ids: draft.tagIds,
+    });
+    if (error) throw error;
+    return;
+  }
+
   const planningPayload = Object.fromEntries(
     Object.entries(payload).filter(([key]) => !["location_precision", "location_source"].includes(key)),
   );

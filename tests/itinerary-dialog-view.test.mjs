@@ -142,6 +142,7 @@ async function loadItineraryDialogModule() {
       if (id === "react") return testReact;
       if (id === "@/features/itinerary/import-form") return importFormMod.exports;
       if (id === "@/features/itinerary/item-card") return itemCardMod.exports;
+      if (id === "@/features/itinerary/tags") return { TagPicker: () => null };
       if (id === "@/lib/date-field") return dateFieldMod.exports;
       if (id === "@/lib/select-field") return selectFieldMod.exports;
       if (id === "@/lib/time-field") return timeFieldMod.exports;

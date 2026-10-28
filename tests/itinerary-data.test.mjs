@@ -114,6 +114,18 @@ test("itinerary read forwards an optional AbortSignal to PostgREST query", async
   assert.equal(abortCall.signal, controller.signal);
 });
 
+test("itinerary remains readable before the tags migration is installed", async () => {
+  const { client, calls } = createItineraryClient([
+    { data: null, error: { code: "PGRST200", message: "Could not find a relationship for itinerary_item_tags in the schema cache" } },
+    { data: [{ id: "stop-1", trip_id: "trip-1" }], error: null },
+  ]);
+  const result = await fetchItineraryStops(client, ["trip-1"]);
+  const selects = calls.filter((call) => call.kind === "select");
+  assert.match(selects[0].fields, /itinerary_item_tags/);
+  assert.doesNotMatch(selects[1].fields, /itinerary_item_tags/);
+  assert.equal(result.data[0].id, "stop-1");
+});
+
 test("itinerary read falls back when optional location columns are absent", async () => {
   const success = { data: [{ id: "stop-1", trip_id: "trip-1" }], error: null };
   const { client, calls } = createItineraryClient([

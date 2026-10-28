@@ -7065,3 +7065,612 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
     min-height: 40px;
   }
 }
+/* ==========================================================================
+   PARTIU DESIGN SYSTEM: SISTEMA ELEGANTE DE TAGS
+   ========================================================================== */
+
+/* Barra de Alternância de Área com Gerenciador de Tags */
+.itinerary-area-switch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.itinerary-tag-manager-trigger-wrapper {
+  display: inline-flex;
+}
+
+.itinerary-manage-tags-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+}
+
+/* 1. Chips de Tags nos Cards de Itens/Lugares (POI) */
+.itinerary-item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 5px 0 3px;
+}
+
+.itinerary-item-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+  background: #eef5f1;
+  border: 1px solid #d4e4db;
+  color: #19463b;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 2.5px 8.5px 2.5px 7px;
+  border-radius: 999px;
+  letter-spacing: -0.01em;
+  user-select: none;
+  transition: background 130ms ease, border-color 130ms ease;
+}
+
+.itinerary-item-tag svg {
+  color: #2d6655;
+  opacity: 0.85;
+}
+
+.itinerary-item-tag:hover {
+  background: #e3ede7;
+  border-color: #bad2c4;
+}
+
+/* 2. Seletor de Tags no Dialog de Atividades (TagPicker) */
+.itinerary-tag-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 16px;
+  padding: 12px 14px;
+  background: #fbfdfc;
+  border: 1px solid #d8e8df;
+  border-radius: 14px;
+}
+
+.itinerary-tag-picker-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.itinerary-tag-picker-hint {
+  font-size: 0.78rem;
+  color: #637e72;
+}
+
+.itinerary-tag-selected-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
+.itinerary-tag-selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eaf4ee;
+  border: 1px solid #b7d6c5;
+  color: #143e32;
+  font-size: 12px;
+  font-weight: 650;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(20, 62, 50, 0.05);
+}
+
+.itinerary-tag-selected-chip svg {
+  color: #235948;
+}
+
+.itinerary-tag-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(20, 62, 50, 0.08);
+  color: #143e32;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.itinerary-tag-remove-btn:hover {
+  background: rgba(168, 35, 35, 0.15);
+  color: #a82323;
+}
+
+.itinerary-tag-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.itinerary-tag-input-wrapper {
+  position: relative;
+  flex: 1;
+}
+
+.itinerary-tag-input-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #55796b;
+  display: flex;
+  align-items: center;
+}
+
+.itinerary-tag-input {
+  padding-left: 36px !important;
+}
+
+.itinerary-tag-create-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 13px;
+  padding: 9px 14px;
+}
+
+.itinerary-tag-available-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.itinerary-tag-available-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5c786c;
+}
+
+.itinerary-tag-available-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.itinerary-tag-available-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3.5px 10px;
+  border-radius: 999px;
+  border: 1px solid #d2e4db;
+  background: #ffffff;
+  color: #274f41;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.itinerary-tag-available-chip:hover {
+  background: #f2f8f4;
+  border-color: #bad9c8;
+}
+
+.itinerary-tag-available-chip.is-selected {
+  background: #183f36;
+  border-color: #183f36;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(24, 63, 54, 0.16);
+}
+
+.itinerary-tag-available-chip.is-selected svg {
+  color: #ffffff;
+}
+
+.itinerary-tag-suggestions-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #dbebe2;
+}
+
+.itinerary-tag-suggestions-label {
+  font-size: 11px;
+  color: #728c80;
+}
+
+.itinerary-tag-suggestions-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.itinerary-tag-suggestion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 550;
+  padding: 2.5px 8.5px;
+  border-radius: 999px;
+  border: 1px dashed #bddad0;
+  background: transparent;
+  color: #3b6b5c;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.itinerary-tag-suggestion-chip:hover {
+  background: #f0f7f3;
+  border-color: #8fbcae;
+}
+
+/* 3. Barra Horizontal de Filtro por Tags (TagFilter) */
+.itinerary-tag-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  background: #fafcfb;
+  border: 1px solid #e1ece6;
+  border-radius: 12px;
+}
+
+.itinerary-tag-filter-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #4b6a5e;
+  margin-right: 4px;
+  user-select: none;
+}
+
+.itinerary-tag-filter-icon {
+  display: flex;
+  align-items: center;
+  color: #346050;
+}
+
+.itinerary-tag-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.itinerary-tag-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cfe0d6;
+  color: #214b3d;
+  cursor: pointer;
+  user-select: none;
+  transition: all 120ms ease;
+}
+
+.itinerary-tag-filter-chip:hover {
+  background: #f3f8f5;
+  border-color: #b7d6c5;
+}
+
+.itinerary-tag-filter-chip.is-active {
+  background: #183f36;
+  border-color: #183f36;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(24, 63, 54, 0.16);
+}
+
+.itinerary-tag-filter-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(24, 63, 54, 0.08);
+  color: #2b5648;
+}
+
+.itinerary-tag-filter-chip.is-active .itinerary-tag-filter-chip-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.itinerary-tag-filter-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #a82323;
+  background: #fdf2f2;
+  border: 1px solid #f8c8c8;
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+  margin-left: auto;
+  transition: all 120ms ease;
+}
+
+.itinerary-tag-filter-clear-btn:hover {
+  background: #fae4e4;
+  border-color: #f1abab;
+}
+
+.itinerary-tag-filter-manage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #346050;
+  background: transparent;
+  border: 1px solid #d4e5dc;
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.itinerary-tag-filter-manage-btn:hover {
+  background: #f0f7f3;
+  border-color: #b5d5c5;
+}
+
+/* 4. Banner Resumo do Filtro de Tags & Navegação Transversal */
+.itinerary-tag-filter-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 16px;
+  padding: 8px 14px;
+  background: #f2f7f4;
+  border: 1px solid #d8e8df;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: #1c4538;
+}
+
+.itinerary-tag-filter-expand-btn {
+  background: transparent;
+  border: 0;
+  color: #183f36;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+.itinerary-tag-filter-expand-btn:hover {
+  color: #0e2923;
+}
+
+.itinerary-tag-cross-city-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 12px;
+  font-size: 12px;
+  color: #4a6d5f;
+}
+
+.itinerary-tag-cross-city-tip button {
+  background: transparent;
+  border: 0;
+  color: #183f36;
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* 5. Modal Dialog de Gerenciamento de Tags (TagManagerModal) */
+.itinerary-tag-manager-modal {
+  max-width: 560px;
+  width: 100%;
+}
+
+.itinerary-tag-manager-create-row {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0 12px;
+}
+
+.itinerary-tag-manager-create-row input {
+  flex: 1;
+}
+
+.itinerary-tag-manager-search {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.itinerary-tag-manager-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #6a887b;
+  display: flex;
+  align-items: center;
+}
+
+.itinerary-tag-manager-search-input {
+  padding-left: 36px !important;
+}
+
+.itinerary-tag-manager-content {
+  min-height: 120px;
+}
+
+.itinerary-tag-manager-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.itinerary-tag-manager-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: #fafcfb;
+  border: 1px solid #e1ede6;
+  border-radius: 10px;
+  transition: background 120ms ease;
+}
+
+.itinerary-tag-manager-item:hover {
+  background: #f2f8f5;
+}
+
+.itinerary-tag-manager-item-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.itinerary-tag-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #19463b;
+  background: #eef5f1;
+  border: 1px solid #d4e4db;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.itinerary-tag-usage {
+  font-size: 11.5px;
+  color: #6f867c;
+}
+
+.itinerary-tag-manager-item-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.itinerary-tag-action-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #d4e5dc;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #3b6555;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.itinerary-tag-action-icon-btn:hover {
+  background: #edf6f1;
+  border-color: #b0d3c0;
+}
+
+.itinerary-tag-action-icon-btn.is-danger:hover {
+  background: #fdf2f2;
+  border-color: #f8c8c8;
+  color: #a82323;
+}
+
+.itinerary-tag-manager-item.is-editing,
+.itinerary-tag-manager-item.is-deleting {
+  background: #ffffff;
+  border-color: #b4d5c4;
+  box-shadow: 0 2px 8px rgba(24, 63, 54, 0.06);
+}
+
+.itinerary-tag-manager-edit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+.itinerary-tag-edit-input {
+  flex: 1;
+  min-width: 140px;
+}
+
+.itinerary-tag-btn-sm {
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.itinerary-tag-delete-confirm {
+  width: 100%;
+  padding: 8px 10px;
+  background: #fdf3f3;
+  border: 1px solid #fad2d2;
+  border-radius: 8px;
+}
+
+.itinerary-tag-delete-confirm p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: #8c1e1e;
+}
+
+.itinerary-tag-delete-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.itinerary-tag-manager-empty {
+  text-align: center;
+  padding: 28px 16px;
+  color: #6a8479;
+}
+
+.itinerary-tag-manager-empty-icon {
+  display: block;
+  margin-bottom: 8px;
+  color: #92b1a3;
+}
+

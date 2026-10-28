@@ -1310,6 +1310,7 @@ export default function Home() {
           priority: (item.priority || "normal") as ItineraryItem["priority"],
           position: item.position || 0,
           updatedAt: item.updated_at,
+          tags: (item.itinerary_item_tags || []).flatMap((link) => link.itinerary_tags ? [link.itinerary_tags] : []),
         })).sort(compareItineraryItems),
       })).sort(compareItineraryStops);
       setItineraryStops((previous) => mergeTripDataForTrips(
@@ -2170,6 +2171,8 @@ export default function Home() {
             agendaOrder={itineraryOrder}
             setAgendaOrder={setItineraryOrder}
             openDialog={setItineraryDialog}
+            tagUserId={session.user.id}
+            onTagsChanged={async (tripId) => { await loadTrips(session.user.id, "itinerary", [tripId]); }}
           />
         )}
         {active === "shopping" && (

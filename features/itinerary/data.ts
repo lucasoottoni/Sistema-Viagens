@@ -27,6 +27,7 @@ export type ItineraryItemRow = {
   priority?: string | null;
   position: number;
   updated_at: string;
+  itinerary_item_tags?: { tag_id: string; itinerary_tags: { id: string; name: string } | null }[] | null;
 };
 
 export type ItineraryStopRow = {
@@ -52,13 +53,13 @@ const fullItemFields = `${legacyItemFields},duration_minutes,travel_minutes,prio
 type ItinerarySchemaCompatibility = {
   planning: boolean;
   location: boolean;
+  tags: boolean;
 };
 
 function getItemFields(compatibility: ItinerarySchemaCompatibility): string {
-  if (compatibility.planning && compatibility.location) return fullItemFields;
-  if (compatibility.planning && !compatibility.location) return planningItemFields;
-  if (!compatibility.planning && compatibility.location) return locationItemFields;
-  return legacyItemFields;
+  const fields = compatibility.planning && compatibility.location ? fullItemFields
+    : compatibility.planning ? planningItemFields : compatibility.location ? locationItemFields : legacyItemFields;
+  return compatibility.tags ? `${fields},itinerary_item_tags(tag_id,itinerary_tags(id,name))` : fields;
 }
 
 function isMissingPlanningColumn(error: { code?: string; message?: string } | null | undefined) {
@@ -84,6 +85,7 @@ export async function fetchItineraryStops(
   const compatibility: ItinerarySchemaCompatibility = {
     planning: true,
     location: true,
+    tags: true,
   };
 
   const runQuery = () => {
@@ -102,7 +104,9 @@ export async function fetchItineraryStops(
   while (result.error) {
     if (signal?.aborted) break;
 
-    if (compatibility.location && isMissingLocationColumn(result.error)) {
+    if (compatibility.tags && /itinerary_item_tags|itinerary_tags/i.test(result.error.message || "")) {
+      compatibility.tags = false;
+    } else if (compatibility.location && isMissingLocationColumn(result.error)) {
       compatibility.location = false;
     } else if (compatibility.planning && isMissingPlanningColumn(result.error)) {
       compatibility.planning = false;
