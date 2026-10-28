@@ -7325,13 +7325,14 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
 .itinerary-tag-filter-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
   margin: 0 0 16px;
   padding: 8px 12px;
   background: #fafcfb;
   border: 1px solid #e1ece6;
   border-radius: 12px;
+  overflow-x: auto;
+  max-width: 100%;
 }
 
 .itinerary-tag-filter-header {
@@ -7343,6 +7344,8 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
   color: #4b6a5e;
   margin-right: 4px;
   user-select: none;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .itinerary-tag-filter-icon {
@@ -7353,9 +7356,10 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
 
 .itinerary-tag-filter-pills {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .itinerary-tag-filter-chip {
@@ -7371,6 +7375,8 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
   color: #214b3d;
   cursor: pointer;
   user-select: none;
+  flex-shrink: 0;
+  white-space: nowrap;
   transition: all 120ms ease;
 }
 
@@ -7497,9 +7503,47 @@ button.itinerary-action-chip { font-family: inherit; cursor: pointer; }
 }
 
 /* 5. Modal Dialog de Gerenciamento de Tags (TagManagerModal) */
+.itinerary-modal-backdrop,
+.itinerary-tag-manager-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 1000 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(15, 34, 30, 0.58) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  padding: 16px !important;
+  overscroll-behavior: none !important;
+  animation: itineraryModalFadeIn 150ms ease-out;
+}
+
 .itinerary-tag-manager-modal {
-  max-width: 560px;
-  width: 100%;
+  position: relative !important;
+  max-width: 540px !important;
+  width: 100% !important;
+  max-height: min(88vh, 680px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: #ffffff !important;
+  border-radius: 18px !important;
+  box-shadow: 0 24px 80px rgba(9, 28, 23, 0.32) !important;
+  overflow: hidden !important;
+  padding: 24px !important;
+  animation: itineraryModalScaleUp 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes itineraryModalFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes itineraryModalScaleUp {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 .itinerary-tag-manager-create-row {

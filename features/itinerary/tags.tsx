@@ -501,15 +501,15 @@ export function TagManagerDialog({
   }
 
   return (
-    <div className="itinerary-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-backdrop itinerary-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div
         ref={modalRef}
-        className="itinerary-modal itinerary-tag-manager-modal"
+        className="modal-card itinerary-modal itinerary-tag-manager-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="itinerary-tag-manager-title"
       >
-        <header className="itinerary-modal-header">
+        <header className="modal-header itinerary-modal-header">
           <div>
             <p className="eyebrow">ORGANIZAÇÃO DA VIAGEM</p>
             <h3 id="itinerary-tag-manager-title">Tags da viagem</h3>
@@ -519,7 +519,7 @@ export function TagManagerDialog({
           </div>
           <button
             type="button"
-            className="itinerary-modal-close"
+            className="modal-close itinerary-modal-close"
             onClick={onClose}
             aria-label="Fechar janela de gerenciamento de tags"
           >
