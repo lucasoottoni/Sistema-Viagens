@@ -4207,8 +4207,8 @@ button.financial-kpi-card:disabled {
 }
 .itinerary-daily-entry {
   display: grid;
-  gap: 7px;
-  grid-template-columns: minmax(105px, 0.25fr) minmax(0, 1fr);
+  gap: 8px;
+  grid-template-columns: 112px minmax(0, 1fr);
   min-width: 0;
 }
 .itinerary-daily-city {
