@@ -1,35 +1,43 @@
-# Partiu
+# Partiu — Collaborative Trip, Booking & Expense Manager
 
-Sistema pessoal e familiar para organizar viagens, reservas, custos em reais ou
-milhas, comprovantes e colaboração entre viajantes.
+**Live app:** [https://sistema-viagens-dusky.vercel.app/](https://sistema-viagens-dusky.vercel.app/)
 
-## Stack
+A full-stack travel management application for organizing trips, bookings, itineraries, shopping lists, receipts, and multi-currency/miles costs — with real-time collaboration and hardened Postgres Row Level Security (RLS).
 
-- React 19 + Next/Vinext
-- Supabase Auth, Postgres, Row Level Security e Storage
-- Login por e-mail/senha e Google OAuth
-- Estrutura compatível com Vercel, OpenAI Sites e execução local
+## Tech Stack
 
-## Funcionalidades do MVP
+- **Frontend:** React 19, Next.js / Vinext, TypeScript
+- **Backend & Database:** Supabase (Auth, PostgreSQL, Row Level Security, Private Storage), Drizzle ORM
+- **Authentication:** Email/password and Google OAuth
+- **Deployment:** Compatible with Vercel, Cloudflare/OpenAI Sites, and local Node.js (`>=22.13.0`)
+- **Testing & Ops:** Automated test suite (auth, storage, read-only guards, backup/restore verification) + encrypted off-browser backup CLI
 
-- cadastro e autenticação de usuários;
-- criação, edição, exclusão e filtros de viagens por estado/compartilhamento;
-- reservas e despesas por categoria;
-- pagamentos em reais ou milhas, incluindo custo do milheiro e taxas;
-- comprovantes opcionais em PDF, JPG ou PNG;
-- ordenação de reservas por data, tipo ou valor;
-- roteiro por cidade, com restaurantes, lojas, atrações, links, mapas e notas;
-- sugestão de cidades a partir dos períodos das hospedagens;
-- prazo de cancelamento gratuito;
-- convite por e-mail com permissão de visualização ou edição;
-- dashboard responsivo de custos e categorias.
+## Key Features
 
-O levantamento completo e as decisões de escopo ficam em
-[`docs/requisitos-mvp.md`](docs/requisitos-mvp.md).
+- **Trip Management:** Create, edit, soft-delete/recover, and filter trips by status and sharing state.
+- **Bookings & Cost Tracking:** Categorized reservations and expenses supporting both fiat currency and loyalty miles (including cost-per-thousand miles, taxes, and free cancellation deadlines).
+- **Private Attachments:** Optional receipt uploads (PDF, JPG, PNG) protected by hardened Supabase Storage policies.
+- **City-by-City Itinerary:** Daily agenda with restaurants, shops, attractions, map links, notes, and automatic city suggestions derived from lodging dates.
+- **Multi-Currency Shopping Lists:** Track planned purchases per trip with private images, sources, and currency summaries.
+- **Role-Based Collaboration:** Invite travelers by email with `viewer` or `editor` permissions enforced via audited RPCs and Postgres RLS.
+- **Encrypted Backup & Restore CLI:** Read-only, passphrase-encrypted backup and verification tooling outside the browser.
 
-## Desenvolvimento local
+## Architecture Overview
 
-Requer Node.js `>=22.13.0`.
+```text
+app/            # App routes, layouts, and top-level views
+features/       # Modular domain slices (auth, bookings, collaboration, itinerary, shopping, trips)
+components/     # Reusable UI primitives and error boundaries
+lib/            # Pure utilities (finance, dates, idempotent mutations, drafts, sorting)
+db/             # Drizzle schema and database helpers
+supabase/       # Sequential SQL migrations with RLS & integrity hardening
+tests/          # Automated unit, integration, and security/backup test suites
+docs/           # MVP requirements, architectural plan, and QA matrix
+```
+
+## Local Development
+
+Requires Node.js `>=22.13.0`.
 
 ```bash
 npm install
@@ -37,46 +45,23 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Preencha `.env.local` com a URL e a chave pública do projeto Supabase:
+Configure `.env.local` with your Supabase project credentials:
 
 ```dotenv
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```
 
-O ambiente local já usado neste workspace possui essas variáveis. O arquivo
-`.env.local` é ignorado pelo Git.
+## Database & Security Hardening
 
-## Banco de dados
+All schema and security migrations live in `supabase/migrations/`:
 
-As migrações estão em `supabase/migrations/`:
+- **Initial schema & RLS (`202607260001`):** Core tables, Row Level Security policies, and private storage bucket.
+- **Security & integrity hardening (`202607260002`–`202607260004`, `202608230001`–`202608230003`):** Least-privilege grants, secure RPC-based invites, profile protection, authorship/concurrency guards on edits, and strict storage attachment policies.
+- **Domain extensions (`202607270001`–`202608130001`):** External booking URLs, city itineraries, multi-currency shopping lists, lodging-linked itinerary items, invite expiration, and trip period integrity.
 
-- `202607260001_initial_schema.sql`: esquema completo, políticas RLS e bucket;
-- `202607260002_security_hardening.sql`: privilégios mínimos, convite seguro por
-  RPC e proteção de perfis;
-- `202607260003_booking_update_integrity.sql`: proteção de autoria, concorrência
-  e valores durante a edição;
-- `202607260004_attachment_storage_hardening.sql`: políticas e integridade do
-  Storage de comprovantes.
-- `202607270001_booking_external_url.sql`: links externos nas reservas;
-- `202607280001_itinerary.sql`: cidades, itens de roteiro, validações, RLS e
-  vínculo opcional com hospedagens;
-- `202607290001_shopping.sql` e `202607290002_shopping_currency.sql`: listas de
-  compras, imagens privadas, fontes e moedas;
-- `202608110001_trip_edit_integrity.sql`: protege propriedade e datas do roteiro
-  durante a edição de viagens;
-- `202608120001` a `202608120003`: hospedagem como item do roteiro;
-- `202608130001_integrity_invites_and_periods.sql`: congela e-mail do perfil,
-  expira convites e impede reservas/itens fora do período.
-- `202608230001` a `202608230003`: privilégios mínimos, respostas de convite
-  protegidas, integridade de registros e escrita de participantes somente pelos
-  fluxos auditados de criação/aceite.
-
-Consulte `AI_PROJECT_CONTEXT.local.md` para saber quais migrações já foram
-aplicadas no projeto Supabase conectado.
-
-## Verificação
+## Verification & Testing
 
 ```bash
 npm run lint
@@ -85,28 +70,21 @@ npm test
 npm run build:vercel
 ```
 
-`npm test` já inclui o typecheck, o build de produção, validações de viagens, reservas e roteiro,
-o shell renderizado, a integração de autenticação, o Storage e as proteções
-principais do banco. A matriz executada e as lacunas ainda não homologadas estão em
-[`docs/qa.md`](docs/qa.md).
+`npm test` runs typechecking, production build checks, trip/booking/itinerary validations, auth & storage integration tests, and database security assertions.
 
-## Backup operacional (fora do navegador)
+## Encrypted Operational Backups
 
-O backup completo não fica exposto no painel da aplicação. Com `pg_dump`, a
-chave administrativa do Supabase e uma passphrase armazenadas apenas no
-ambiente local, gere um artefato cifrado:
+Full backups are intentionally kept out of the web UI. Using `pg_dump` and environment-only credentials, you can generate and verify an encrypted backup artifact:
 
 ```bash
 export PARTIU_BACKUP_DATABASE_URL='postgresql://...'
-export PARTIU_BACKUP_SUPABASE_URL='https://seu-projeto.supabase.co'
-export PARTIU_BACKUP_SERVICE_ROLE_KEY='não coloque este valor no repositório'
-export PARTIU_BACKUP_PASSPHRASE='uma frase longa, guardada fora do Git'
+export PARTIU_BACKUP_SUPABASE_URL='https://your-project.supabase.co'
+export PARTIU_BACKUP_SERVICE_ROLE_KEY='keep-out-of-git'
+export PARTIU_BACKUP_PASSPHRASE='long-passphrase-stored-outside-git'
 export PARTIU_BACKUP_ALLOW_REMOTE=1
-npm run backup:create -- --confirm CREATE_ENCRYPTED_BACKUP --output /caminho/seguro/partiu.partiu-backup
-npm run backup:verify -- --input /caminho/seguro/partiu.partiu-backup
+
+npm run backup:create -- --confirm CREATE_ENCRYPTED_BACKUP --output /secure/path/partiu.partiu-backup
+npm run backup:verify -- --input /secure/path/partiu.partiu-backup
 ```
 
-O comando é somente leitura, não sobrescreve arquivos, não faz upload offsite e
-não exporta senhas, hashes, sessões ou tokens. Faça a cópia cifrada fora do
-projeto e ensaie a restauração primeiro em ambiente isolado; os limites e o
-procedimento estão em [`docs/qa.md`](docs/qa.md).
+The CLI is strictly read-only, never overwrites existing files, and never exports passwords, hashes, sessions, or auth tokens.
